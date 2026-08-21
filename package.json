@@ -1,0 +1,13 @@
+{
+  "name": "society-maintenance-tracker",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm --filter \"./apps/*\" build",
+    "typecheck": "pnpm --filter \"./apps/*\" typecheck",
+    "lint": "pnpm --filter \"./apps/*\" lint",
+    "test": "pnpm --filter api test"
+  },
+  "packageManager": "pnpm@9.15.9"
+}

@@ -1,0 +1,15 @@
+node_modules
+dist
+.next
+.env
+.env.local
+*.log
+.DS_Store
+coverage
+
+# Prisma generates a TypeScript client at build time
+apps/api/src/generated
+
+# Next.js
+next-env.d.ts
+.vercel

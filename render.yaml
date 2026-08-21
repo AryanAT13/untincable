@@ -1,0 +1,25 @@
+# Render blueprint for the API. Import with New -> Blueprint, or configure the
+# same values by hand in the dashboard.
+services:
+  - type: web
+    name: smt-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: .
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter api build && pnpm --filter api prisma:deploy
+    startCommand: pnpm --filter api start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.11.0
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DB_POOL_MAX
+        value: 5
