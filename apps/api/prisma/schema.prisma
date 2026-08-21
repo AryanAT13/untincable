@@ -1,0 +1,191 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  RESIDENT
+  ADMIN
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ComplaintCategory {
+  PLUMBING
+  ELECTRICAL
+  LIFT
+  HOUSEKEEPING
+  SECURITY
+  PARKING
+  WATER_SUPPLY
+  PEST_CONTROL
+  COMMON_AREA
+  OTHER
+}
+
+enum ComplaintEventType {
+  CREATED
+  STATUS_CHANGED
+  PRIORITY_CHANGED
+  NOTE_ADDED
+  PHOTO_ADDED
+  ESCALATED
+  FOLLOW_UP_LINKED
+}
+
+enum EmailStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id                    String   @id @default(cuid())
+  email                 String   @unique
+  passwordHash          String
+  name                  String
+  role                  Role     @default(RESIDENT)
+  tower                 String?
+  flatNumber            String?
+  phone                 String?
+  isVerified            Boolean  @default(false)
+  notifyStatusChange    Boolean  @default(true)
+  notifyImportantNotice Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  complaints Complaint[]      @relation("ComplaintCreator")
+  events     ComplaintEvent[]
+  photos     ComplaintPhoto[]
+  notices    Notice[]
+  emails     EmailLog[]
+
+  @@index([role])
+  @@index([tower, flatNumber])
+}
+
+model Complaint {
+  id          String            @id @default(cuid())
+  code        Int               @unique @default(autoincrement())
+  title       String
+  description String
+  category    ComplaintCategory
+  status      ComplaintStatus   @default(OPEN)
+  priority    Priority          @default(MEDIUM)
+  tower       String?
+  flatNumber  String?
+  dueAt       DateTime
+  escalatedAt DateTime?
+  resolvedAt  DateTime?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  createdById String
+  createdBy   User   @relation("ComplaintCreator", fields: [createdById], references: [id])
+
+  followUpOfId String?
+  followUpOf   Complaint?  @relation("FollowUp", fields: [followUpOfId], references: [id])
+  followUps    Complaint[] @relation("FollowUp")
+
+  events ComplaintEvent[]
+  photos ComplaintPhoto[]
+
+  @@index([status, dueAt])
+  @@index([status, createdAt])
+  @@index([category, createdAt])
+  @@index([createdById, createdAt])
+  @@index([tower, category, createdAt])
+}
+
+model ComplaintEvent {
+  id          String             @id @default(cuid())
+  complaintId String
+  complaint   Complaint          @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  type        ComplaintEventType
+  actorId     String?
+  actor       User?              @relation(fields: [actorId], references: [id])
+  actorRole   Role?
+  fromValue   String?
+  toValue     String?
+  note        String?
+  createdAt   DateTime           @default(now())
+
+  @@index([complaintId, createdAt])
+}
+
+model ComplaintPhoto {
+  id           String    @id @default(cuid())
+  complaintId  String
+  complaint    Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+  publicId     String    @unique
+  url          String
+  thumbnailUrl String
+  width        Int
+  height       Int
+  bytes        Int
+  format       String
+  uploadedById String
+  uploadedBy   User      @relation(fields: [uploadedById], references: [id])
+  createdAt    DateTime  @default(now())
+
+  @@index([complaintId])
+}
+
+model Notice {
+  id          String    @id @default(cuid())
+  title       String
+  body        String
+  isImportant Boolean   @default(false)
+  expiresAt   DateTime?
+  createdById String
+  createdBy   User      @relation(fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([isImportant, createdAt])
+}
+
+model Settings {
+  id                   Int      @id @default(1)
+  societyName          String   @default("Green Meadows Society")
+  timezone             String   @default("Asia/Kolkata")
+  overdueDaysHigh      Int      @default(2)
+  overdueDaysMedium    Int      @default(5)
+  overdueDaysLow       Int      @default(10)
+  recurrenceWindowDays Int      @default(90)
+  updatedAt            DateTime @updatedAt
+}
+
+model EmailLog {
+  id            String      @id @default(cuid())
+  dedupeKey     String      @unique
+  recipientId   String?
+  recipient     User?       @relation(fields: [recipientId], references: [id])
+  to            String
+  subject       String
+  template      String
+  payload       Json
+  status        EmailStatus @default(PENDING)
+  attempts      Int         @default(0)
+  lastError     String?
+  providerId    String?
+  nextAttemptAt DateTime    @default(now())
+  createdAt     DateTime    @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
+}
