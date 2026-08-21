@@ -16,9 +16,14 @@ import {
 import { corsOrigins, env } from './env.js';
 import { AppError } from './lib/errors.js';
 import { authRoutes } from './modules/auth/routes.js';
+import { complaintRoutes } from './modules/complaints/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 
-export async function buildApp() {
+export async function buildApp(options: { rateLimit?: boolean } = {}) {
+  // Off by default under test, where the suite legitimately makes hundreds of
+  // requests. rateLimit-limits.test.ts turns it back on to cover the 429 path.
+  const rateLimitEnabled = options.rateLimit ?? env.NODE_ENV !== 'test';
+
   const app = Fastify({
     trustProxy: true,
     logger: {
@@ -33,8 +38,17 @@ export async function buildApp() {
 
   // The API returns JSON and serves Swagger UI; CSP protects documents, not payloads.
   await app.register(helmet, { contentSecurityPolicy: false });
-  await app.register(cors, { origin: corsOrigins });
-  await app.register(rateLimit, { max: 200, timeWindow: '1 minute' });
+  // Methods and headers are listed explicitly: the default set omits PATCH, which
+  // silently breaks every status and priority update from a browser.
+  await app.register(cors, {
+    origin: corsOrigins,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 86_400,
+  });
+  if (rateLimitEnabled) {
+    await app.register(rateLimit, { max: 200, timeWindow: '1 minute' });
+  }
   await app.register(jwt, {
     secret: env.JWT_SECRET,
     sign: { expiresIn: env.JWT_EXPIRES_IN },
@@ -57,6 +71,7 @@ export async function buildApp() {
       tags: [
         { name: 'System', description: 'Liveness and diagnostics' },
         { name: 'Auth', description: 'Registration, login and the current session' },
+        { name: 'Complaints', description: 'Raising, tracking and triaging complaints' },
       ],
     },
     transform: jsonSchemaTransform,
@@ -122,6 +137,7 @@ export async function buildApp() {
 
   await app.register(healthRoutes);
   await app.register(authRoutes, { prefix: '/api/v1/auth' });
+  await app.register(complaintRoutes, { prefix: '/api/v1/complaints' });
 
   return app;
 }
