@@ -57,7 +57,7 @@ complaint would need to reconstruct what happened.
 | --- | --- | --- | --- |
 | `CREATED` | Complaint is raised | — → `OPEN` | — |
 | `STATUS_CHANGED` | Admin changes status | old → new status | required on resolution |
-| `PRIORITY_CHANGED` | Admin changes priority | old → new priority | optional; records the recomputed `dueAt` |
+| `PRIORITY_CHANGED` | Admin changes priority | old → new priority | optional; the deadline is recomputed on the complaint |
 | `NOTE_ADDED` | Admin adds a note without changing state | — | required |
 | `PHOTO_ADDED` | A photo is attached | — → `publicId` | — |
 | `ESCALATED` | Admin manually flags the complaint | — | optional reason |
@@ -83,6 +83,10 @@ and rewritten when the priority changes.
 All three are editable at runtime by an admin. Editing a threshold does not retroactively
 move existing deadlines: a complaint keeps the deadline it was given, which is what makes
 the SLA history defensible.
+
+When an admin changes priority the deadline is recomputed **from the date the complaint was
+raised**, never from the moment of the change. Recomputing from "now" would let a deadline
+be pushed back indefinitely by toggling priority.
 
 ```
 isOverdue  :=  status <> 'RESOLVED'  AND  now() > dueAt

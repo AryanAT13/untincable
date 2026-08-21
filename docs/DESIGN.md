@@ -72,7 +72,7 @@ which matters, because a photo taken inside a flat carries GPS coordinates.
 Queuing an email means inserting an `EmailLog` row in the same transaction as the change
 that caused it. If the transaction commits, delivery is guaranteed to be attempted; if it
 rolls back, no phantom email exists. A loop in the API process claims rows with
-`SELECT … FOR UPDATE SKIP LOCKED`, sends through Resend, records the provider message ID,
+`SELECT … FOR UPDATE SKIP LOCKED`, sends through Brevo, records the provider message ID,
 and retries with exponential backoff before dead-lettering after five attempts. A unique
 `dedupeKey` over the triggering event, recipient and template makes retries exactly-once.
 

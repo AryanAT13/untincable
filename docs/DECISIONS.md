@@ -13,6 +13,7 @@ where the specification was ambiguous.
 | "optional photo" — one or many? | The schema supports many; the UI caps a complaint at 3. | Satisfies the requirement without over-building. |
 | Can residents see other residents' complaints? | No. A resident sees only their own. | The brief says "view all *their* complaints". Photos of flat interiors make this a privacy boundary, not a preference. Duplicate detection surfaces "already tracked as #128" without exposing the other resident's record. |
 | Is the overdue threshold global? | Per priority (High / Medium / Low), admin-editable at runtime. | "Configurable" is satisfied more meaningfully by priority-aware thresholds than by one environment variable. |
+| The brief lists a complaint as category, description and optional photo — where does a title come from? | `title` is optional on the API and derived from the first sentence of the description when omitted. | The brief is satisfied without a title, but the admin queue is unreadable without a short label. Deriving one adds no burden to the resident. |
 | How is the admin account created? | By the seed script only. Public registration always creates a `RESIDENT`. | Self-service admin registration is a privilege-escalation hole. |
 | Are residents' flat claims verified? | Registration is open, but `isVerified` is false until an admin confirms the flat. Unverified residents can use the system; the admin queue badges them. | Real societies care who is filing against a flat. Costs one column. |
 
@@ -95,6 +96,21 @@ reviewer without inbox access can confirm that email works.
 **Rejected.** Redis, BullMQ or a hosted queue. There is no free tier worth the operational
 surface, and a single `SELECT ... FOR UPDATE SKIP LOCKED` is sufficient.
 
+## ADR-006a — Brevo as the email provider
+
+**Decision.** Brevo, configured with a verified sender address rather than a verified domain.
+
+**Reasoning.** Resend is the nicer API, but its free tier can only deliver to the account
+owner's own address until a domain is verified — and domain verification needs DNS access to
+a domain we do not have. A demo where residents never receive mail would fail the
+requirement outright. Brevo's free tier allows 300 messages a day to arbitrary recipients
+once a single sender address is confirmed by clicking a link in that inbox.
+
+**Consequence.** Mail arrives from a generic address rather than one at the society's own
+domain, and is likelier to be filtered. Mitigated by the admin-visible delivery log
+(ADR-006), which distinguishes "sent but filtered" from "failed to send". The provider sits
+behind one `sendEmail` function, so switching to Resend later is a single file.
+
 ## ADR-007 — Recurrence detection without machine learning
 
 **Decision.** Similar complaints are found with a deterministic query: same category, same
@@ -128,6 +144,7 @@ effectively a map of where real families live.
 Documented so that their absence reads as a decision rather than an omission.
 
 - Maintenance dues, billing or payments — the brief is about complaints, not accounts.
+- A custom email domain, since none is available; see ADR-006a.
 - Vendor and work-order management; a technician or staff role.
 - WhatsApp or SMS delivery. The brief specifies email; WhatsApp Business API has no usable free tier.
 - A native mobile application. The web UI is mobile-first instead.

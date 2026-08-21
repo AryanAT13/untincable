@@ -31,7 +31,7 @@ lifecycle, set priorities, publish notices and monitor overdue work.
 └──────────────┘         └──────────────────┘         └────────────────┘
                                 │      │
                                 │      └──> Cloudinary   (photo storage)
-                                └─────────> Resend       (transactional email)
+                                └─────────> Brevo        (transactional email)
 ```
 
 The frontend consumes only the public REST API; it holds no database credentials and takes
@@ -47,7 +47,7 @@ depends on Fastify solely at the route boundary.
 | Database | PostgreSQL 17 via Prisma 7 | `schema.prisma` doubles as the schema documentation; trigram similarity is available in-database for recurrence detection |
 | Auth | JWT bearer tokens, bcrypt | Frontend and API sit on different domains, so session cookies would be third-party cookies ([ADR-005](docs/DECISIONS.md)) |
 | Photos | Cloudinary, signed direct upload | Free-tier hosts have ephemeral disks ([ADR-008](docs/DECISIONS.md)) |
-| Email | Resend, queued through the database | Delivery is guaranteed to be attempted and is visible to the admin ([ADR-006](docs/DECISIONS.md)) |
+| Email | Brevo, queued through the database | Delivery is guaranteed to be attempted and is visible to the admin ([ADR-006](docs/DECISIONS.md)) |
 
 ## Repository layout
 
@@ -124,7 +124,7 @@ nothing you care about — never the same one as `DATABASE_URL`.
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | yes | PostgreSQL connection string, including `?sslmode=require` for Neon |
+| `DATABASE_URL` | yes | PostgreSQL connection string, including `?sslmode=verify-full` for Neon |
 | `TEST_DATABASE_URL` | tests only | Separate database for the test suite |
 | `JWT_SECRET` | yes | Token signing key, at least 32 characters |
 | `JWT_EXPIRES_IN` | no | Token lifetime, default `7d` |
@@ -146,7 +146,7 @@ explanation if anything is missing, rather than failing later on the first reque
 
 ## Deployment
 
-Everything runs on free tiers: Neon, Render, Vercel, Cloudinary and Resend.
+Everything runs on free tiers: Neon, Render, Vercel, Cloudinary and Brevo.
 
 ### 1. Provision the database
 
@@ -206,9 +206,22 @@ is browsable at `/docs`. The raw document is at `/docs/json`.
 | `POST` | `/api/v1/auth/register` | — | Create a resident account, returns a token |
 | `POST` | `/api/v1/auth/login` | — | Exchange credentials for a token |
 | `GET` | `/api/v1/auth/me` | bearer | The authenticated user |
+| `POST` | `/api/v1/complaints` | bearer | Raise a complaint; set `followUpOfId` to link a recurrence |
+| `GET` | `/api/v1/complaints` | bearer | List complaints — own for a resident, all for an admin, filterable by status, category and date |
+| `GET` | `/api/v1/complaints/:id` | bearer | One complaint with its full event history |
+| `PATCH` | `/api/v1/complaints/:id/status` | admin | Change status through a permitted transition |
+| `PATCH` | `/api/v1/complaints/:id/priority` | admin | Change priority and recompute the deadline |
+| `POST` | `/api/v1/complaints/:id/notes` | admin | Append a note without changing state |
+| `POST` | `/api/v1/complaints/:id/escalate` | admin | Flag the complaint for attention |
 
 Registration always creates a `RESIDENT`; administrators come from the seed script, so the
 endpoint cannot be used for privilege escalation.
+
+Status changes are checked against a declarative transition table
+([`lifecycle.ts`](apps/api/src/modules/complaints/lifecycle.ts)). A rejected transition
+returns `409` naming the permitted targets, and a resolved complaint returns `409` carrying
+the follow-up route — the only legitimate way to record a recurrence. A resident requesting
+another resident's complaint receives `404`, not `403`, so identifiers cannot be probed.
 
 ### Error format
 
