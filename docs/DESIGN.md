@@ -49,9 +49,10 @@ The brief describes overdue both as something an admin flags and as something th
 detects. These stay two distinct signals: the derived breach, and an explicit `escalatedAt`
 recorded as an `ESCALATED` event. Conflating them would lose who decided what.
 
-Overdue complaints top the admin queue via an explainable score over escalation, days past
-due, priority, recurrence count and age — arithmetic the interface exposes per row, because
-an admin who cannot see why an item ranks first will not trust it.
+Overdue complaints top the admin queue without a scoring function. Ordering by deadline puts
+the most overdue first, and since higher priority yields a shorter deadline, priority is
+already encoded; escalations lift above, resolved complaints sink, and each row states its
+days overdue.
 
 ## Photo handling
 
@@ -64,8 +65,8 @@ Direct upload avoids two failure modes. Free-tier hosts have ephemeral filesyste
 anything written to local disk disappears on the next deploy — a fault that surfaces after
 submission rather than before. Storing image bytes in PostgreSQL inflates row size and
 backups for no benefit. Images are downscaled client-side, validated server-side for type and size, capped
-at three per complaint, and delivered through transformations that strip EXIF metadata —
-which matters, because a photo taken inside a flat carries GPS coordinates.
+at three per complaint, and delivered through transformations that strip EXIF metadata — a
+photo taken inside a flat carries GPS coordinates.
 
 ## Notification flow
 

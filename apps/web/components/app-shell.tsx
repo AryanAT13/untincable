@@ -39,15 +39,37 @@ export function AppShell({ role, children }: { role?: Role; children: ReactNode 
               {user.role === 'ADMIN' ? 'Administrator' : 'Resident'}
             </p>
           </div>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              logout();
-              router.replace('/login');
-            }}
-          >
-            Sign out
-          </Button>
+          <nav className="flex shrink-0 items-center gap-1">
+            <Link
+              href={user.role === 'ADMIN' ? '/admin' : '/resident'}
+              className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              Complaints
+            </Link>
+            <Link
+              href="/notices"
+              className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              Notices
+            </Link>
+            {user.role === 'ADMIN' && (
+              <Link
+                href="/admin/settings"
+                className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              >
+                Settings
+              </Link>
+            )}
+            <Button
+              variant="ghost"
+              onClick={() => {
+                logout();
+                router.replace('/login');
+              }}
+            >
+              Sign out
+            </Button>
+          </nav>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 py-6">{children}</main>

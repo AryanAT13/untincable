@@ -10,6 +10,7 @@ import {
   CATEGORIES,
   STATUSES,
   formatDate,
+  formatDaysFromNow,
   humanise,
   listComplaints,
   type Category,
@@ -40,7 +41,7 @@ export default function AdminPage() {
       <h1 className="mb-4 text-xl font-semibold text-slate-900">Complaint queue</h1>
 
       <Card className="mb-4">
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-5">
           <Field label="Status">
             <Select
               value={filters.status ?? ''}
@@ -66,6 +67,19 @@ export default function AdminPage() {
                   {humanise(category)}
                 </option>
               ))}
+            </Select>
+          </Field>
+
+          <Field label="Overdue">
+            <Select
+              value={filters.overdue ?? ''}
+              onChange={(event) =>
+                update({ overdue: event.target.value as 'true' | 'false' | '' })
+              }
+            >
+              <option value="">Any</option>
+              <option value="true">Overdue only</option>
+              <option value="false">Within deadline</option>
             </Select>
           </Field>
 
@@ -99,7 +113,8 @@ export default function AdminPage() {
       {data && (
         <>
           <p className="mb-3 text-sm text-slate-600">
-            {data.total} complaint{data.total === 1 ? '' : 's'}
+            {data.total} complaint{data.total === 1 ? '' : 's'} · flagged first, then by
+            resolution deadline, so the most overdue work is at the top
           </p>
 
           {data.items.length === 0 && (
@@ -123,6 +138,15 @@ export default function AdminPage() {
                     {complaint.escalatedAt && <EscalatedBadge />}
                   </div>
                   <p className="mt-1.5 font-medium text-slate-900">{complaint.title}</p>
+                  {complaint.status !== 'RESOLVED' && (
+                    <p
+                      className={`mt-1 text-xs ${complaint.isOverdue ? 'font-medium text-red-700' : 'text-slate-500'}`}
+                    >
+                      {complaint.isOverdue
+                        ? `Overdue by ${complaint.overdueByDays} day${complaint.overdueByDays === 1 ? '' : 's'}`
+                        : `Due ${formatDaysFromNow(complaint.dueAt)}`}
+                    </p>
+                  )}
                   <p className="mt-1 text-xs text-slate-500">
                     {humanise(complaint.category)}
                     {complaint.tower && complaint.flatNumber

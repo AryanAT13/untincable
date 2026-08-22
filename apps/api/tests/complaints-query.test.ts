@@ -167,9 +167,24 @@ describe('filtering', () => {
     expect(res.statusCode).toBe(400);
   });
 
-  it('returns newest first', async () => {
-    const items = (await list(admin)).json().items as Array<{ code: number }>;
+  it("returns a resident's own complaints newest first", async () => {
+    const items = (await list(resident)).json().items as Array<{ code: number }>;
     expect(items.map((i) => i.code)).toEqual([3, 2, 1]);
+  });
+
+  it('sinks a resolved complaint to the bottom of a resident\'s list', async () => {
+    const items = (await list(resident)).json().items as Array<{ id: string }>;
+    const newest = items[0]!.id;
+
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/complaints/${newest}/status`,
+      headers: auth(admin),
+      payload: { status: 'RESOLVED', note: 'Fixed on site.' },
+    });
+
+    const after = (await list(resident)).json().items as Array<{ id: string }>;
+    expect(after.at(-1)!.id).toBe(newest);
   });
 });
 

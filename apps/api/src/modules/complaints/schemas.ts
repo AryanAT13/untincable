@@ -44,6 +44,7 @@ export const escalateBody = z.object({
 export const listComplaintsQuery = z.object({
   status: statusSchema.optional(),
   category: categorySchema.optional(),
+  overdue: z.stringbool().optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -70,6 +71,7 @@ export const complaintSummary = z.object({
   escalatedAt: z.date().nullable(),
   resolvedAt: z.date().nullable(),
   createdAt: z.date(),
+  overdueByDays: z.number(),
   photoCount: z.number(),
   raisedBy: actorSummary,
 });

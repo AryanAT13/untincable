@@ -54,6 +54,7 @@ export type ComplaintSummary = {
   escalatedAt: string | null;
   resolvedAt: string | null;
   createdAt: string;
+  overdueByDays: number;
   photoCount: number;
   raisedBy: { id: string; name: string; role: 'RESIDENT' | 'ADMIN' };
 };
@@ -79,6 +80,7 @@ export type Page<T> = { items: T[]; page: number; pageSize: number; total: numbe
 export type ComplaintFilters = {
   status?: ComplaintStatus | '';
   category?: Category | '';
+  overdue?: 'true' | 'false' | '';
   from?: string;
   to?: string;
   page?: number;

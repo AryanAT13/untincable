@@ -95,19 +95,29 @@ overdueBy  :=  now() - dueAt
 
 ### Admin queue ordering
 
-The brief requires overdue complaints to surface at the top. Rather than a single sort key,
-the queue is ordered by an explainable score, and the UI shows the breakdown for any row:
+The brief requires overdue complaints to surface at the top. That falls out of ordering by
+deadline rather than needing a score:
 
-```
-score = 4·(manually escalated)
-      + 3·(days past due, floored at 0)
-      + 2·(priority weight: HIGH 3, MEDIUM 2, LOW 1)
-      + 1.5·(count of similar complaints in the last 90 days)
-      + 0.5·(days since raised)
+```sql
+ORDER BY resolvedAt  ASC  NULLS FIRST,   -- anything still open outranks closed work
+         escalatedAt DESC NULLS LAST,    -- a deliberate admin flag wins
+         dueAt       ASC                 -- earliest deadline = most overdue
 ```
 
-Deterministic, tunable, and inspectable — which is why it is arithmetic rather than a
-model. An admin who cannot see why an item is first will not trust the ordering.
+The third key does more work than it appears to. Because a higher priority produces a
+shorter deadline, sorting by deadline already sorts by priority: a High complaint raised
+alongside a Low one is due sooner and therefore ranks above it. No weighting is required,
+the ordering is a plain index scan on `(status, dueAt)`, and pagination stays correct
+because every key is a stored column.
+
+An earlier draft of this design used a weighted score over escalation, days past due,
+priority, recurrence count and age. It was dropped: the weights were arbitrary, correct
+pagination would have needed raw SQL, and it obscured a relationship the schema already
+expresses. Each row instead states how many days it is overdue, which explains the ordering
+without inventing arithmetic.
+
+A resident's own list is ordered differently — open complaints first, then newest first —
+because it answers "what have I reported lately", not "what should be worked on next".
 
 ## Recurrence
 

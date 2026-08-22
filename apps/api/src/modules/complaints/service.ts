@@ -1,4 +1,5 @@
 import { prisma } from '../../db.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import type {
   ComplaintCategory,
   ComplaintStatus,
@@ -8,7 +9,7 @@ import type {
 import { conflict, notFound } from '../../lib/errors.js';
 import { allowedTargets, assertTransition } from './lifecycle.js';
 import type { CreateComplaintInput, ListComplaintsQuery } from './schemas.js';
-import { dueDateFor, getSettings, isOverdue } from './sla.js';
+import { dueDateFor, getSettings, isOverdue, overdueByDays } from './sla.js';
 
 export type Actor = { id: string; role: Role };
 
@@ -63,12 +64,34 @@ function toSummary(row: SummaryRow) {
     escalatedAt: row.escalatedAt,
     resolvedAt: row.resolvedAt,
     createdAt: row.createdAt,
+    overdueByDays: overdueByDays(row),
     photoCount: row._count.photos,
     raisedBy: row.createdBy,
   };
 }
 
 /** Prefers the first sentence, and never truncates mid-word. */
+/**
+ * The admin queue: unresolved before resolved, escalated before not, then by
+ * deadline ascending. The earliest deadline is the most overdue, and because a
+ * higher priority yields a shorter deadline, priority is already encoded here —
+ * so no weighted score is needed to put the most urgent work first.
+ */
+const TRIAGE_ORDER: Prisma.ComplaintOrderByWithRelationInput[] = [
+  { resolvedAt: { sort: 'asc', nulls: 'first' } },
+  { escalatedAt: { sort: 'desc', nulls: 'last' } },
+  { dueAt: 'asc' },
+];
+
+/**
+ * A resident's own list answers "what have I reported lately", not "what should be
+ * worked on next", so it is newest first with anything still open above the closed.
+ */
+const RESIDENT_ORDER: Prisma.ComplaintOrderByWithRelationInput[] = [
+  { resolvedAt: { sort: 'asc', nulls: 'first' } },
+  { createdAt: 'desc' },
+];
+
 function deriveTitle(description: string): string {
   const trimmed = description.trim();
   const firstSentence = trimmed.split(/(?<=[.!?])\s/, 1)[0]!.trim();
@@ -155,23 +178,30 @@ export async function createComplaint(actor: Actor, input: CreateComplaintInput)
 }
 
 export async function listComplaints(actor: Actor, query: ListComplaintsQuery) {
-  const createdAt =
-    query.from || query.to
-      ? { ...(query.from && { gte: query.from }), ...(query.to && { lte: query.to }) }
-      : undefined;
+  const now = new Date();
 
-  const where = {
-    ...(actor.role === 'ADMIN' ? {} : { createdById: actor.id }),
-    ...(query.status && { status: query.status }),
-    ...(query.category && { category: query.category }),
-    ...(createdAt && { createdAt }),
-  };
+  // Collected as AND terms rather than merged keys, so that overdue and status can
+  // both constrain status without one overwriting the other. Asking for overdue
+  // resolved complaints therefore returns nothing, which is the truthful answer.
+  const conditions: Prisma.ComplaintWhereInput[] = [];
+
+  if (actor.role !== 'ADMIN') conditions.push({ createdById: actor.id });
+  if (query.status) conditions.push({ status: query.status });
+  if (query.category) conditions.push({ category: query.category });
+  if (query.from) conditions.push({ createdAt: { gte: query.from } });
+  if (query.to) conditions.push({ createdAt: { lte: query.to } });
+  if (query.overdue === true) conditions.push({ status: { not: 'RESOLVED' }, dueAt: { lt: now } });
+  if (query.overdue === false) {
+    conditions.push({ OR: [{ status: 'RESOLVED' }, { dueAt: { gte: now } }] });
+  }
+
+  const where: Prisma.ComplaintWhereInput = conditions.length ? { AND: conditions } : {};
 
   const [rows, total] = await Promise.all([
     prisma.complaint.findMany({
       where,
       select: summarySelect,
-      orderBy: { createdAt: 'desc' },
+      orderBy: actor.role === 'ADMIN' ? TRIAGE_ORDER : RESIDENT_ORDER,
       skip: (query.page - 1) * query.pageSize,
       take: query.pageSize,
     }),

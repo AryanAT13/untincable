@@ -27,3 +27,9 @@ export function isOverdue(
 ): boolean {
   return complaint.status !== 'RESOLVED' && now > complaint.dueAt;
 }
+
+/** Whole days past the deadline; 0 when not overdue. Drives the queue label. */
+export function overdueByDays(complaint: { status: string; dueAt: Date }, now = new Date()): number {
+  if (!isOverdue(complaint, now)) return 0;
+  return Math.floor((now.getTime() - complaint.dueAt.getTime()) / DAY_MS);
+}

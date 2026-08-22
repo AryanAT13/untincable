@@ -245,9 +245,21 @@ is browsable at `/docs`. The raw document is at `/docs/json`.
 | `PATCH` | `/api/v1/complaints/:id/priority` | admin | Change priority and recompute the deadline |
 | `POST` | `/api/v1/complaints/:id/notes` | admin | Append a note without changing state |
 | `POST` | `/api/v1/complaints/:id/escalate` | admin | Flag the complaint for attention |
+| `GET` | `/api/v1/notices` | bearer | Read the notice board; important notices pinned first |
+| `POST` | `/api/v1/notices` | admin | Publish a notice |
+| `PATCH` | `/api/v1/notices/:id` | admin | Edit a notice |
+| `DELETE` | `/api/v1/notices/:id` | admin | Remove a notice |
+| `GET` | `/api/v1/settings` | bearer | Society name, timezone and SLA thresholds |
+| `PATCH` | `/api/v1/settings` | admin | Update the society configuration |
 
 Registration always creates a `RESIDENT`; administrators come from the seed script, so the
 endpoint cannot be used for privilege escalation.
+
+Complaint listing accepts `status`, `category`, `overdue`, `from`, `to`, `page` and
+`pageSize`. Filters combine as `AND` terms rather than merged keys, so asking for overdue
+resolved complaints truthfully returns nothing instead of a contradiction. The admin queue
+is ordered escalated-first then by deadline ascending, which puts the most overdue work on
+top and needs no scoring function — a higher priority already produces a shorter deadline.
 
 Status changes are checked against a declarative transition table
 ([`lifecycle.ts`](apps/api/src/modules/complaints/lifecycle.ts)). A rejected transition

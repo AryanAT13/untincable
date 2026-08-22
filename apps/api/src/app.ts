@@ -18,6 +18,8 @@ import { AppError } from './lib/errors.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { complaintRoutes } from './modules/complaints/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { noticeRoutes } from './modules/notices/routes.js';
+import { settingsRoutes } from './modules/settings/routes.js';
 
 export async function buildApp(options: { rateLimit?: boolean } = {}) {
   // Off by default under test, where the suite legitimately makes hundreds of
@@ -72,6 +74,8 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
         { name: 'System', description: 'Liveness and diagnostics' },
         { name: 'Auth', description: 'Registration, login and the current session' },
         { name: 'Complaints', description: 'Raising, tracking and triaging complaints' },
+        { name: 'Notices', description: 'The society notice board' },
+        { name: 'Settings', description: 'Society configuration and SLA thresholds' },
       ],
     },
     transform: jsonSchemaTransform,
@@ -138,6 +142,8 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
   await app.register(healthRoutes);
   await app.register(authRoutes, { prefix: '/api/v1/auth' });
   await app.register(complaintRoutes, { prefix: '/api/v1/complaints' });
+  await app.register(noticeRoutes, { prefix: '/api/v1/notices' });
+  await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
 
   return app;
 }
