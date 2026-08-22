@@ -135,17 +135,27 @@ disk is lost on the next deploy — a failure that appears only *after* submissi
 image bytes in PostgreSQL inflates row size and backups. Direct upload also keeps large
 request bodies off a memory-constrained free dyno.
 
-**Note.** Cloudinary strips EXIF metadata when it derives an image, so only transformed
-URLs are ever stored or served. This matters: a photo of a leak inside a flat carries GPS
-coordinates, and the complaint corpus is effectively a map of where real families live.
+**Metadata.** The signed upload includes an *incoming* transformation, which Cloudinary
+applies before the asset is stored. The stored original is therefore already re-encoded and
+carries no EXIF, and the two URLs the application serves are derived from it. This matters:
+a photo of a leak inside a flat carries GPS coordinates, and the complaint corpus is
+effectively a map of where real families live.
+
+Stripping only on delivery would not have been enough. Verified end to end against a real
+Cloudinary account with a fixture carrying four GPS tags: with delivery-only transformations
+the untransformed original still returned all four, so anyone holding the public id could
+have recovered the location. With the incoming transformation both the stored original and
+every derived URL return none. The signature covers the transformation parameter, so it
+cannot be dropped by a client without the upload being rejected.
 
 **Limit worth stating plainly.** Delivery URLs are unguessable — a public id contains a
 random UUID under a per-complaint folder — but they are not access-controlled. Anyone
-holding a URL can open it. Cloudinary's authenticated delivery with expiring tokens is not
-available on the free tier, and the alternative would be proxying image bytes through a
-memory-constrained free instance. Uploads are still fully constrained: the server assigns
-the public id, so a client cannot choose where its image lands, and the confirm step
-rejects any id outside the folder issued for that complaint.
+holding a URL can open the image, though no longer learn where it was taken. Cloudinary's
+authenticated delivery with expiring tokens is not on the free tier, and the alternative
+would be proxying image bytes through a memory-constrained free instance. Uploads are
+constrained regardless: the server assigns the public id, so a client cannot choose where
+its image lands, and the confirm step rejects any id outside the folder issued for that
+complaint.
 
 ## Deliberately out of scope
 

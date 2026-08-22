@@ -9,6 +9,14 @@ export const ALLOWED_FORMATS = ['jpg', 'jpeg', 'png', 'webp', 'heic'] as const;
 
 const ROOT_FOLDER = 'society-complaints';
 
+/**
+ * Applied by Cloudinary *before* the asset is stored, so the stored original is
+ * already re-encoded and carries no EXIF. Stripping only on delivery would leave
+ * the untransformed original retrievable by anyone holding the public id — and a
+ * photo taken inside a flat carries GPS coordinates.
+ */
+export const INCOMING_TRANSFORMATION = 'c_limit,w_2000,q_auto:good';
+
 export const photosConfigured = Boolean(
   env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET,
 );
@@ -47,8 +55,9 @@ export function signUpload(complaintCode: number) {
     uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/image/upload`,
     publicId,
     timestamp,
+    transformation: INCOMING_TRANSFORMATION,
     signature: cloudinary.utils.api_sign_request(
-      { public_id: publicId, timestamp },
+      { public_id: publicId, timestamp, transformation: INCOMING_TRANSFORMATION },
       env.CLOUDINARY_API_SECRET!,
     ),
     maxBytes: MAX_PHOTO_BYTES,

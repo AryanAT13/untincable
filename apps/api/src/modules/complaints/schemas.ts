@@ -103,6 +103,7 @@ export const uploadSignatureResponse = z.object({
   uploadUrl: z.string(),
   publicId: z.string(),
   timestamp: z.number(),
+  transformation: z.string(),
   signature: z.string(),
   maxBytes: z.number(),
   allowedFormats: z.array(z.string()),

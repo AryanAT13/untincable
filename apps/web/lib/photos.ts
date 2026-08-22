@@ -17,6 +17,7 @@ type UploadSignature = {
   uploadUrl: string;
   publicId: string;
   timestamp: number;
+  transformation: string;
   signature: string;
   maxBytes: number;
   allowedFormats: string[];
@@ -70,6 +71,9 @@ export async function uploadPhoto(complaintId: string, file: File): Promise<Phot
   form.append('api_key', signed.apiKey);
   form.append('timestamp', String(signed.timestamp));
   form.append('public_id', signed.publicId);
+  // Part of the signed parameter set: Cloudinary applies it before storing, so the
+  // stored asset itself has no EXIF.
+  form.append('transformation', signed.transformation);
   form.append('signature', signed.signature);
 
   const uploaded = await fetch(signed.uploadUrl, { method: 'POST', body: form });

@@ -81,6 +81,23 @@ describe('upload signature', () => {
     expect(body.allowedFormats).toContain('jpg');
   });
 
+  it('signs an incoming transformation so the stored asset is stripped, not just delivery', async () => {
+    const complaint = await createComplaint(app, resident);
+    const body = (await signature(resident, complaint.id)).json();
+
+    expect(body.transformation).toBe('c_limit,w_2000,q_auto:good');
+
+    // The signature must cover the transformation, or Cloudinary would reject the
+    // upload and EXIF would survive on the stored original.
+    const actual = await vi.importActual<typeof CloudinarySdk>('cloudinary');
+    const expected = actual.v2.utils.api_sign_request(
+      { public_id: body.publicId, timestamp: body.timestamp, transformation: body.transformation },
+      process.env.CLOUDINARY_API_SECRET!,
+    );
+
+    expect(body.signature).toBe(expected);
+  });
+
   it('never returns the API secret', async () => {
     const complaint = await createComplaint(app, resident);
     expect((await signature(resident, complaint.id)).body).not.toContain('test-api-secret-value');
