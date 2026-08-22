@@ -14,7 +14,6 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",
     "seed": "tsx prisma/seed.ts",
-    "pretest": "node scripts/migrate-test-db.mjs",
     "prisma:deploy:test": "node scripts/migrate-test-db.mjs"
   },
   "dependencies": {

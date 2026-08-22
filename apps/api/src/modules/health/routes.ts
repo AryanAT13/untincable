@@ -7,8 +7,12 @@ const healthResponse = z.object({
   status: z.enum(['ok', 'degraded']),
   uptimeSeconds: z.number(),
   database: z.enum(['up', 'down']),
-  version: z.string(),
+  revision: z.string(),
 });
+
+// Reports which commit is actually serving, which is what you need to know when
+// checking whether a deploy went out. Render supplies RENDER_GIT_COMMIT.
+const revision = (process.env.RENDER_GIT_COMMIT ?? 'local').slice(0, 7);
 
 export async function healthRoutes(app: FastifyInstance) {
   const routes = app.withTypeProvider<ZodTypeProvider>();
@@ -36,7 +40,7 @@ export async function healthRoutes(app: FastifyInstance) {
         status: database === 'up' ? ('ok' as const) : ('degraded' as const),
         uptimeSeconds: Math.round(process.uptime()),
         database,
-        version: process.env.npm_package_version ?? '0.1.0',
+        revision,
       };
 
       return reply.code(database === 'up' ? 200 : 503).send(body);

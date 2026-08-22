@@ -1,6 +1,14 @@
+import bcrypt from 'bcryptjs';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { prisma } from '../src/db.js';
+import type { Role } from '../src/generated/prisma/enums.js';
+
+export const TEST_PASSWORD = 'Password123!';
+
+// Hashed once per test file rather than per user: bcrypt is deliberately slow,
+// and the suite creates hundreds of accounts.
+const PASSWORD_HASH = bcrypt.hashSync(TEST_PASSWORD, 10);
 
 const TABLES = [
   'ComplaintEvent',
@@ -129,4 +137,57 @@ export async function complaintInStatus(
   }
 
   return complaint;
+}
+
+/**
+ * Inserts the standard cast in a single round trip and signs tokens locally.
+ * Tests about complaints do not need to exercise registration or login over
+ * HTTP, and against a remote database those round trips dominate the runtime.
+ */
+export async function seedUsers(app: FastifyInstance) {
+  const [admin, resident, other] = await prisma.$transaction([
+    prisma.user.create({
+      data: {
+        email: 'admin@society.test',
+        name: 'Society Admin',
+        role: 'ADMIN',
+        isVerified: true,
+        passwordHash: PASSWORD_HASH,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        email: 'resident@society.test',
+        name: 'Priya Sharma',
+        role: 'RESIDENT',
+        tower: 'B',
+        flatNumber: '402',
+        isVerified: true,
+        passwordHash: PASSWORD_HASH,
+      },
+    }),
+    prisma.user.create({
+      data: {
+        email: 'other@society.test',
+        name: 'Rohan Mehta',
+        role: 'RESIDENT',
+        tower: 'A',
+        flatNumber: '104',
+        isVerified: true,
+        passwordHash: PASSWORD_HASH,
+      },
+    }),
+  ]);
+
+  const sign = (user: { id: string; role: Role }) =>
+    app.jwt.sign({ sub: user.id, role: user.role });
+
+  return {
+    admin,
+    resident,
+    other,
+    adminToken: sign(admin),
+    residentToken: sign(resident),
+    otherToken: sign(other),
+  };
 }

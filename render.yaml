@@ -1,5 +1,13 @@
-# Render blueprint for the API. Import with New -> Blueprint, or configure the
-# same values by hand in the dashboard.
+# Render blueprint for the API. Import with New -> Blueprint, or set the same
+# values by hand in the dashboard.
+#
+# pnpm is invoked through `npx --yes pnpm@<version>` rather than `pnpm`, because
+# Render's Node image ships a Corepack whose signing keys reject current pnpm
+# releases, and the `packageManager` field makes Corepack intercept a globally
+# installed pnpm too. npx resolves the binary straight from the registry.
+#
+# Nothing needs pnpm at runtime: the start command is plain node against the
+# compiled output.
 services:
   - type: web
     name: smt-api
@@ -7,12 +15,17 @@ services:
     plan: free
     region: singapore
     rootDir: .
-    buildCommand: pnpm install --frozen-lockfile && pnpm --filter api build && pnpm --filter api prisma:deploy
-    startCommand: pnpm --filter api start
+    buildCommand: >-
+      npx --yes pnpm@9.15.9 install --frozen-lockfile &&
+      npx --yes pnpm@9.15.9 --filter api build &&
+      npx --yes pnpm@9.15.9 --filter api exec prisma migrate deploy
+    startCommand: node apps/api/dist/index.js
     healthCheckPath: /health
     envVars:
+      # Prisma 7 requires ^20.19 || ^22.12 || >=24. Pinning a bare major keeps
+      # this on the latest 22.x rather than naming a patch that may not exist.
       - key: NODE_VERSION
-        value: 22.11.0
+        value: '22'
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
@@ -22,4 +35,4 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: DB_POOL_MAX
-        value: 5
+        value: '5'

@@ -4,11 +4,10 @@ import { prisma } from '../src/db.js';
 import {
   auth,
   complaintInStatus,
-  createAdmin,
   createComplaint,
   createTestApp,
-  registerResident,
   resetDatabase,
+  seedUsers,
   setStatus,
 } from './helpers.js';
 
@@ -27,8 +26,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase();
-  admin = (await createAdmin(app)).token;
-  resident = (await registerResident(app)).token;
+  const users = await seedUsers(app);
+  admin = users.adminToken;
+  resident = users.residentToken;
 });
 
 /** Exercises every mutating path, so the invariants below run over varied data. */

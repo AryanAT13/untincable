@@ -4,11 +4,10 @@ import { prisma } from '../src/db.js';
 import {
   auth,
   complaintInStatus,
-  createAdmin,
   createComplaint,
   createTestApp,
-  registerResident,
   resetDatabase,
+  seedUsers,
   setStatus,
 } from './helpers.js';
 
@@ -17,6 +16,7 @@ type Status = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
 let app: FastifyInstance;
 let admin: string;
 let resident: string;
+let other: string;
 
 beforeAll(async () => {
   app = await createTestApp();
@@ -29,8 +29,10 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase();
-  admin = (await createAdmin(app)).token;
-  resident = (await registerResident(app)).token;
+  const users = await seedUsers(app);
+  admin = users.adminToken;
+  resident = users.residentToken;
+  other = users.otherToken;
 });
 
 describe('status transition matrix', () => {
@@ -137,7 +139,6 @@ describe('authorisation', () => {
   });
 
   it('hides another resident\'s complaint behind a 404, not a 403', async () => {
-    const other = (await registerResident(app, { email: 'other@society.test' })).token;
     const complaint = await createComplaint(app, other);
 
     const res = await app.inject({
@@ -150,7 +151,6 @@ describe('authorisation', () => {
   });
 
   it('omits other residents\' complaints from a resident\'s list', async () => {
-    const other = (await registerResident(app, { email: 'other@society.test' })).token;
     await createComplaint(app, other);
     await createComplaint(app, resident);
 
@@ -164,7 +164,6 @@ describe('authorisation', () => {
   });
 
   it('shows every complaint to an administrator', async () => {
-    const other = (await registerResident(app, { email: 'other@society.test' })).token;
     await createComplaint(app, other);
     await createComplaint(app, resident);
 
@@ -221,7 +220,6 @@ describe('follow-ups', () => {
   });
 
   it('refuses a follow-up on another resident\'s complaint', async () => {
-    const other = (await registerResident(app, { email: 'other@society.test' })).token;
     const parent = await complaintInStatus(app, other, admin, 'RESOLVED');
 
     const res = await app.inject({

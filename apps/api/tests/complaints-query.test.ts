@@ -1,14 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../src/db.js';
-import {
-  auth,
-  createAdmin,
-  createComplaint,
-  createTestApp,
-  registerResident,
-  resetDatabase,
-} from './helpers.js';
+import { auth, createComplaint, createTestApp, resetDatabase, seedUsers } from './helpers.js';
 
 let app: FastifyInstance;
 let admin: string;
@@ -25,8 +18,9 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await resetDatabase();
-  admin = (await createAdmin(app)).token;
-  resident = (await registerResident(app)).token;
+  const users = await seedUsers(app);
+  admin = users.adminToken;
+  resident = users.residentToken;
 });
 
 const list = (token: string, query = '') =>

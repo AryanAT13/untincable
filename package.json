@@ -1,7 +1,9 @@
 {
   "name": "society-maintenance-tracker",
   "private": true,
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": "^20.19 || ^22.12 || >=24"
+  },
   "scripts": {
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm --filter \"./apps/*\" build",

@@ -166,26 +166,58 @@ Everything runs on free tiers: Neon, Render, Vercel, Cloudinary and Brevo.
 3. Configure:
    - **Language**: Node
    - **Region**: Singapore
-   - **Build command**: `pnpm install --frozen-lockfile && pnpm --filter api build && pnpm --filter api prisma:deploy`
-   - **Start command**: `pnpm --filter api start`
-   - **Health check path**: `/health`
    - **Instance type**: Free
-4. Add environment variables: `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGINS`,
-   `NODE_ENV=production`, `NODE_VERSION=22.11.0`.
+   - **Health check path**: `/health`
+   - **Build command**:
+     ```
+     npx --yes pnpm@9.15.9 install --frozen-lockfile && npx --yes pnpm@9.15.9 --filter api build && npx --yes pnpm@9.15.9 --filter api exec prisma migrate deploy
+     ```
+   - **Start command**: `node apps/api/dist/index.js`
+4. Add environment variables:
+
+   | Key | Value |
+   | --- | --- |
+   | `NODE_VERSION` | `22` |
+   | `NODE_ENV` | `production` |
+   | `DATABASE_URL` | the Neon pooled connection string |
+   | `JWT_SECRET` | 48+ random characters (`openssl rand -base64 48`) |
+   | `CORS_ORIGINS` | the Vercel URL — set this after step 3 and redeploy |
+   | `DB_POOL_MAX` | `5` |
+
 5. Deploy, then confirm `https://<service>.onrender.com/health` returns
-   `{"status":"ok","database":"up"}`.
+   `{"status":"ok","database":"up","revision":"<commit>"}`.
+
+**Why the build command calls pnpm through `npx`.** Render's Node image ships a Corepack
+whose bundled signing keys reject current pnpm releases, so `corepack enable` fails with
+`Cannot find matching keyid`. The `packageManager` field in `package.json` also makes
+Corepack intercept `pnpm` even after `npm install -g pnpm`, so installing it globally does
+not help either. `npx --yes pnpm@9.15.9` resolves the binary straight from the registry and
+never consults Corepack. Nothing needs pnpm at runtime, because the start command runs
+plain `node` against the compiled output.
+
+**Node version matters.** Prisma 7 requires `^20.19 || ^22.12 || >=24`. Pinning a bare
+major (`22`) tracks the latest 22.x; pinning `22.11.0` fails at `prisma generate`.
 
 Render's free instances sleep after 15 minutes of inactivity and take roughly 50 seconds to
-wake. Keep the service warm with a free scheduler such as
-[cron-job.org](https://cron-job.org) pinging `/health` every 10 minutes.
+wake, which reads as a broken application to anyone opening the link cold. Keep the service
+warm with a free scheduler such as [cron-job.org](https://cron-job.org) requesting `/health`
+every 10 minutes. Note that this consumes roughly 730 of the 750 free instance-hours a
+month, which is why the API runs as a single service with its email queue in-process rather
+than as a separate worker.
 
 ### 3. Deploy the frontend to Vercel
 
 1. At [vercel.com](https://vercel.com), import the same repository.
 2. Set **Root Directory** to `apps/web`.
-3. Add `NEXT_PUBLIC_API_URL` with the Render URL, no trailing slash.
-4. Deploy, then set `CORS_ORIGINS` on Render to the resulting Vercel URL and redeploy the
-   API so the browser is allowed to call it.
+3. Add `NEXT_PUBLIC_API_URL` with the Render URL, no trailing slash — for example
+   `https://smt-api.onrender.com`.
+4. Deploy. Vercel gives the project a URL such as `https://smt-web.vercel.app`.
+5. Back on Render, set `CORS_ORIGINS` to that Vercel URL and redeploy the API. Until this
+   is done the browser blocks every request, and the login page fails with a network error
+   even though the API is healthy.
+
+The two services reference each other, so the order is: deploy the API, deploy the web app
+pointing at it, then tell the API which origin to trust.
 
 ### 4. Seed the deployed database
 
@@ -272,9 +304,39 @@ Notable constraints and indexes:
 ## Testing
 
 ```bash
+pnpm --filter api prisma:deploy:test   # after any schema change
 pnpm test
 ```
 
 Integration tests run against a real PostgreSQL database through `app.inject()`, so routing,
 validation, authorization and serialization are all exercised. CI additionally typechecks
 and lints both applications against a PostgreSQL 17 service container.
+
+Applying migrations is a separate, deliberate command rather than a `pretest` hook, so a
+test run never depends on Prisma's schema engine being able to reach the database.
+
+## Troubleshooting
+
+**`prisma migrate deploy` fails with `P1001: Can't reach database server` while the
+application itself connects normally.**
+
+Neon publishes both A and AAAA records. On a network with a global IPv6 address but no
+working IPv6 route — mobile hotspots are the usual culprit — the operating system prefers
+IPv6 and the connection times out. The application survives this because Node implements
+Happy Eyeballs and falls back to IPv4; Prisma's schema engine does not, so migrations fail
+while queries succeed.
+
+Confirm with:
+
+```bash
+node -e "require('dns').resolve6('<your-neon-host>', (e,a) => console.log(e ?? a))"
+```
+
+Then run migrations from a network with working IPv6, or disable IPv6 on the interface.
+Hosting platforms are unaffected, so this never blocks a deployment — only local migrations.
+
+**The build fails on Render with `Cannot find matching keyid` or `ELIFECYCLE exit code 1`.**
+
+See the note under [Deploy the API to Render](#2-deploy-the-api-to-render): call pnpm
+through `npx --yes pnpm@9.15.9`, and make sure `NODE_VERSION` is `22` and not a patch below
+22.12, which Prisma 7 rejects.
