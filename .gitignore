@@ -13,3 +13,6 @@ apps/api/src/generated
 # Next.js
 next-env.d.ts
 .vercel
+
+# TypeScript incremental build cache
+*.tsbuildinfo
