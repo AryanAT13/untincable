@@ -75,7 +75,7 @@ export default function LoginPage() {
 
       {DEMO_LOGINS && (
         <Card className="mt-6 bg-slate-50">
-          <h2 className="text-sm font-semibold text-slate-900">Reviewing this project?</h2>
+          <h2 className="text-sm font-semibold text-slate-900">From UNTHINKABLE?</h2>
           <p className="mt-1 mb-3 text-xs text-slate-600">
             The society is pre-populated with eight weeks of history, including overdue and
             recurring complaints.
