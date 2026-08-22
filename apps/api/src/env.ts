@@ -10,6 +10,12 @@ const schema = z.object({
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   LOG_LEVEL: z.enum(['silent', 'fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DB_POOL_MAX: z.coerce.number().int().positive().default(5),
+
+  // Photo upload is optional: without these the app runs and the photo endpoints
+  // report that the feature is unconfigured, so it can be reviewed without keys.
+  CLOUDINARY_CLOUD_NAME: z.string().min(1).optional(),
+  CLOUDINARY_API_KEY: z.string().min(1).optional(),
+  CLOUDINARY_API_SECRET: z.string().min(1).optional(),
 });
 
 const parsed = schema.safeParse(process.env);

@@ -5,20 +5,46 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { AppShell } from '@/components/app-shell';
+import { PhotoPicker } from '@/components/photo-picker';
 import { Alert, Button, Card, Field, Select, Spinner } from '@/components/ui';
 import { ApiError } from '@/lib/api';
 import { CATEGORIES, createComplaint, humanise, type Category } from '@/lib/complaints';
+import { uploadPhoto } from '@/lib/photos';
 
 function NewComplaintForm() {
   const router = useRouter();
   const followUpOfId = useSearchParams().get('followUpOf') ?? undefined;
   const [error, setError] = useState<string | null>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [stage, setStage] = useState<string | null>(null);
 
   const mutation = useMutation({
-    mutationFn: createComplaint,
-    onSuccess: (complaint) => router.replace(`/complaints/${complaint.id}`),
-    onError: (err) =>
-      setError(err instanceof ApiError ? err.message : 'Could not submit the complaint.'),
+    mutationFn: async (input: { category: Category; description: string }) => {
+      setStage('Submitting complaint…');
+      const complaint = await createComplaint({ ...input, followUpOfId });
+
+      // Photos need the complaint to exist, so they upload straight afterwards.
+      // A photo that fails must not discard a complaint that was accepted.
+      const failed: string[] = [];
+      for (const [index, photo] of photos.entries()) {
+        setStage(`Uploading photo ${index + 1} of ${photos.length}…`);
+        try {
+          await uploadPhoto(complaint.id, photo);
+        } catch {
+          failed.push(photo.name);
+        }
+      }
+
+      return { complaint, failed };
+    },
+    onSuccess: ({ complaint, failed }) => {
+      const query = failed.length ? `?photosFailed=${failed.length}` : '';
+      router.replace(`/complaints/${complaint.id}${query}`);
+    },
+    onError: (err) => {
+      setStage(null);
+      setError(err instanceof ApiError ? err.message : 'Could not submit the complaint.');
+    },
   });
 
   function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -28,7 +54,6 @@ function NewComplaintForm() {
     mutation.mutate({
       category: String(form.get('category')) as Category,
       description: String(form.get('description')),
-      followUpOfId,
     });
   }
 
@@ -75,9 +100,13 @@ function NewComplaintForm() {
             />
           </Field>
 
+          <Field label="Photos (optional)">
+            <PhotoPicker files={photos} onChange={setPhotos} disabled={mutation.isPending} />
+          </Field>
+
           <div className="flex items-center gap-2">
             <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? 'Submitting…' : 'Submit complaint'}
+              {mutation.isPending ? (stage ?? 'Submitting…') : 'Submit complaint'}
             </Button>
             <Link
               href="/resident"

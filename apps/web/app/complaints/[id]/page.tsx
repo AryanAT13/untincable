@@ -2,13 +2,14 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { AppShell } from '@/components/app-shell';
 import { AdminActions } from '@/components/admin-actions';
+import { PhotoGrid, PhotoPicker } from '@/components/photo-picker';
 import { EscalatedBadge, OverdueBadge, PriorityBadge, StatusBadge } from '@/components/badges';
 import { ComplaintTimeline } from '@/components/complaint-timeline';
-import { Alert, Card, Spinner } from '@/components/ui';
+import { Alert, Button, Card, Spinner } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 import {
   addNote,
@@ -22,9 +23,19 @@ import {
   type ComplaintStatus,
   type Priority,
 } from '@/lib/complaints';
+import { MAX_PHOTOS, uploadPhoto } from '@/lib/photos';
 
 export default function ComplaintDetailPage() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <ComplaintDetail />
+    </Suspense>
+  );
+}
+
+function ComplaintDetail() {
   const id = String(useParams().id);
+  const photosFailed = Number(useSearchParams().get('photosFailed') ?? 0);
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -102,12 +113,41 @@ export default function ComplaintDetailPage() {
         </div>
       )}
 
+      {photosFailed > 0 && (
+        <div className="mb-4">
+          <Alert>
+            The complaint was submitted, but {photosFailed} photo
+            {photosFailed === 1 ? '' : 's'} could not be uploaded. You can add them below.
+          </Alert>
+        </div>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="space-y-4">
           <Card>
             <h2 className="mb-2 text-sm font-semibold text-slate-900">Description</h2>
             <p className="text-sm whitespace-pre-wrap text-slate-700">{complaint.description}</p>
           </Card>
+
+          {(complaint.photos.length > 0 || ((isAdmin || isOwner) && complaint.status !== 'RESOLVED')) && (
+            <Card>
+              <h2 className="mb-3 text-sm font-semibold text-slate-900">
+                Photos{complaint.photos.length > 0 && ` (${complaint.photos.length})`}
+              </h2>
+              <PhotoGrid photos={complaint.photos} />
+              {(isAdmin || isOwner) && complaint.status !== 'RESOLVED' && (
+                <div className={complaint.photos.length > 0 ? 'mt-3' : undefined}>
+                  <AddPhotos
+                    complaintId={complaint.id}
+                    remaining={MAX_PHOTOS - complaint.photos.length}
+                    onUploaded={async () => {
+                      await queryClient.invalidateQueries({ queryKey: ['complaint', id] });
+                    }}
+                  />
+                </div>
+              )}
+            </Card>
+          )}
 
           <Card>
             <h2 className="mb-4 text-sm font-semibold text-slate-900">History</h2>
@@ -190,5 +230,46 @@ export default function ComplaintDetailPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+function AddPhotos({
+  complaintId,
+  remaining,
+  onUploaded,
+}: {
+  complaintId: string;
+  remaining: number;
+  onUploaded: () => Promise<void>;
+}) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  const upload = useMutation({
+    mutationFn: async () => {
+      for (const file of files) await uploadPhoto(complaintId, file);
+    },
+    onMutate: () => setError(null),
+    onSuccess: async () => {
+      setFiles([]);
+      await onUploaded();
+    },
+    onError: (err: Error) => setError(err.message),
+  });
+
+  if (remaining <= 0) {
+    return <p className="text-xs text-slate-500">This complaint has the maximum of {MAX_PHOTOS} photos.</p>;
+  }
+
+  return (
+    <div className="space-y-2">
+      {error && <Alert>{error}</Alert>}
+      <PhotoPicker files={files} onChange={setFiles} max={remaining} disabled={upload.isPending} />
+      {files.length > 0 && (
+        <Button variant="secondary" disabled={upload.isPending} onClick={() => upload.mutate()}>
+          {upload.isPending ? 'Uploading…' : `Upload ${files.length} photo${files.length === 1 ? '' : 's'}`}
+        </Button>
+      )}
+    </div>
   );
 }

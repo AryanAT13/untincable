@@ -133,6 +133,9 @@ nothing you care about — never the same one as `DATABASE_URL`.
 | `NODE_ENV` | no | `development`, `test` or `production` |
 | `LOG_LEVEL` | no | Pino level, default `info` |
 | `DB_POOL_MAX` | no | Connection pool ceiling, default `5` — Neon's free tier is connection-limited |
+| `CLOUDINARY_CLOUD_NAME` | photos | Cloudinary cloud name |
+| `CLOUDINARY_API_KEY` | photos | Cloudinary API key |
+| `CLOUDINARY_API_SECRET` | photos | Cloudinary API secret — never leaves the server |
 | `SEED_PASSWORD` | no | Password assigned to seeded accounts |
 
 ### `apps/web/.env.local`
@@ -205,7 +208,22 @@ every 10 minutes. Note that this consumes roughly 730 of the 750 free instance-h
 month, which is why the API runs as a single service with its email queue in-process rather
 than as a separate worker.
 
-### 3. Deploy the frontend to Vercel
+### 3. Configure photo storage
+
+1. Sign up at [cloudinary.com](https://cloudinary.com) — the free tier is ample.
+2. On the dashboard, copy **Cloud name**, **API key** and **API secret**.
+3. Add them to `apps/api/.env` locally, and as `CLOUDINARY_CLOUD_NAME`,
+   `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` on Render.
+
+Photo upload is optional. Without these variables the application runs normally and the
+photo endpoints answer `503 PHOTOS_UNCONFIGURED`, so everything else can be reviewed
+without an account.
+
+The secret is only ever used server-side to sign an upload and to read back what landed.
+The browser receives a signature, a timestamp and a pre-assigned public id — never the
+secret.
+
+### 4. Deploy the frontend to Vercel
 
 1. At [vercel.com](https://vercel.com), import the same repository.
 2. Set **Root Directory** to `apps/web`.
@@ -219,7 +237,7 @@ than as a separate worker.
 The two services reference each other, so the order is: deploy the API, deploy the web app
 pointing at it, then tell the API which origin to trust.
 
-### 4. Seed the deployed database
+### 5. Seed the deployed database
 
 ```bash
 DATABASE_URL="<neon pooled url>" JWT_SECRET="<any 32+ chars>" pnpm --filter api seed
@@ -245,6 +263,8 @@ is browsable at `/docs`. The raw document is at `/docs/json`.
 | `PATCH` | `/api/v1/complaints/:id/priority` | admin | Change priority and recompute the deadline |
 | `POST` | `/api/v1/complaints/:id/notes` | admin | Append a note without changing state |
 | `POST` | `/api/v1/complaints/:id/escalate` | admin | Flag the complaint for attention |
+| `POST` | `/api/v1/complaints/:id/photos/signature` | bearer | Signed parameters for a direct Cloudinary upload |
+| `POST` | `/api/v1/complaints/:id/photos` | bearer | Attach an uploaded photo after verifying it |
 | `GET` | `/api/v1/notices` | bearer | Read the notice board; important notices pinned first |
 | `POST` | `/api/v1/notices` | admin | Publish a notice |
 | `PATCH` | `/api/v1/notices/:id` | admin | Edit a notice |
@@ -300,7 +320,7 @@ The authoritative definition is [`apps/api/prisma/schema.prisma`](apps/api/prism
 | `User` | Residents and administrators, with flat details, verification state and notification preferences |
 | `Complaint` | A reported fault: category, status, priority, flat, `dueAt` deadline, optional link to the complaint it follows up on |
 | `ComplaintEvent` | Append-only history — every status change, priority change, note, photo and escalation, with actor and timestamp |
-| `ComplaintPhoto` | Cloudinary references with dimensions and byte size |
+| `ComplaintPhoto` | Cloudinary references with dimensions and byte size, one row per attached image |
 | `Notice` | Notice board entries, with `isImportant` for pinning and email fan-out |
 | `Settings` | Single row: society name, timezone, per-priority overdue thresholds, recurrence window |
 | `EmailLog` | Queued and sent email, with attempts, provider message id and last error |

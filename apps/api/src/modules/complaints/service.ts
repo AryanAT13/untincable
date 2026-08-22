@@ -6,7 +6,15 @@ import type {
   Priority,
   Role,
 } from '../../generated/prisma/enums.js';
-import { conflict, notFound } from '../../lib/errors.js';
+import {
+  MAX_PHOTOS_PER_COMPLAINT,
+  assertAcceptable,
+  deliveryUrls,
+  fetchResource,
+  folderFor,
+  signUpload,
+} from '../../lib/cloudinary.js';
+import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import { allowedTargets, assertTransition } from './lifecycle.js';
 import type { CreateComplaintInput, ListComplaintsQuery } from './schemas.js';
 import { dueDateFor, getSettings, isOverdue, overdueByDays } from './sla.js';
@@ -31,6 +39,17 @@ const summarySelect = {
 } as const;
 
 const linkedSelect = { id: true, code: true, title: true, status: true, createdAt: true } as const;
+
+const photoSelect = {
+  id: true,
+  url: true,
+  thumbnailUrl: true,
+  width: true,
+  height: true,
+  bytes: true,
+  format: true,
+  createdAt: true,
+} as const;
 
 type SummaryRow = {
   id: string;
@@ -217,6 +236,7 @@ export async function getComplaint(actor: Actor, id: string) {
     select: {
       ...summarySelect,
       description: true,
+      photos: { select: photoSelect, orderBy: { createdAt: 'asc' } },
       followUpOf: { select: linkedSelect },
       followUps: { select: linkedSelect, orderBy: { createdAt: 'asc' } },
       events: {
@@ -241,6 +261,7 @@ export async function getComplaint(actor: Actor, id: string) {
     ...toSummary(complaint),
     description: complaint.description,
     allowedStatusTargets: allowedTargets(complaint.status),
+    photos: complaint.photos,
     events: complaint.events,
     followUpOf: complaint.followUpOf,
     followUps: complaint.followUps,
@@ -385,5 +406,81 @@ export async function escalate(actor: Actor, id: string, note?: string) {
     return toSummary(
       await tx.complaint.findUniqueOrThrow({ where: { id }, select: summarySelect }),
     );
+  });
+}
+
+/**
+ * Photos may be attached by the resident who raised the complaint or by an admin,
+ * and only while it is still open — a closed complaint's evidence is fixed.
+ */
+async function complaintOpenForPhotos(actor: Actor, id: string) {
+  const complaint = await prisma.complaint.findUnique({
+    where: { id },
+    select: { id: true, code: true, status: true, createdById: true, _count: { select: { photos: true } } },
+  });
+
+  if (!complaint) throw notFound('Complaint not found');
+  assertVisible(actor, complaint.createdById);
+
+  if (complaint.status === 'RESOLVED') {
+    throw conflict('A resolved complaint is closed and cannot take further photos', {
+      reason: 'TERMINAL_STATUS',
+    });
+  }
+  if (complaint._count.photos >= MAX_PHOTOS_PER_COMPLAINT) {
+    throw conflict(`A complaint may have at most ${MAX_PHOTOS_PER_COMPLAINT} photos`, {
+      reason: 'PHOTO_LIMIT_REACHED',
+    });
+  }
+
+  return complaint;
+}
+
+export async function createUploadSignature(actor: Actor, id: string) {
+  const complaint = await complaintOpenForPhotos(actor, id);
+  return signUpload(complaint.code);
+}
+
+export async function attachPhoto(actor: Actor, id: string, publicId: string) {
+  const complaint = await complaintOpenForPhotos(actor, id);
+
+  // Without this an authenticated user could attach an image uploaded against
+  // any other complaint, since public ids are otherwise unconstrained input.
+  if (!publicId.startsWith(`${folderFor(complaint.code)}/`)) {
+    throw forbidden('That image was not uploaded for this complaint');
+  }
+
+  const resource = await fetchResource(publicId);
+  assertAcceptable(resource);
+
+  const { url, thumbnailUrl } = deliveryUrls(publicId);
+
+  return prisma.$transaction(async (tx) => {
+    const photo = await tx.complaintPhoto.create({
+      data: {
+        complaintId: id,
+        publicId,
+        url,
+        thumbnailUrl,
+        width: resource.width,
+        height: resource.height,
+        bytes: resource.bytes,
+        format: resource.format,
+        uploadedById: actor.id,
+      },
+      select: photoSelect,
+    });
+
+    await tx.complaintEvent.create({
+      data: {
+        complaintId: id,
+        type: 'PHOTO_ADDED',
+        actorId: actor.id,
+        actorRole: actor.role,
+        toValue: publicId,
+      },
+    });
+
+    return photo;
   });
 }

@@ -86,6 +86,32 @@ export const complaintEventSchema = z.object({
   actor: actorSummary.nullable(),
 });
 
+export const photoSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  thumbnailUrl: z.string(),
+  width: z.number(),
+  height: z.number(),
+  bytes: z.number(),
+  format: z.string(),
+  createdAt: z.date(),
+});
+
+export const uploadSignatureResponse = z.object({
+  cloudName: z.string(),
+  apiKey: z.string(),
+  uploadUrl: z.string(),
+  publicId: z.string(),
+  timestamp: z.number(),
+  signature: z.string(),
+  maxBytes: z.number(),
+  allowedFormats: z.array(z.string()),
+});
+
+export const attachPhotoBody = z.object({
+  publicId: z.string().min(1).max(300),
+});
+
 const linkedComplaint = z.object({
   id: z.string(),
   code: z.number(),
@@ -97,6 +123,7 @@ const linkedComplaint = z.object({
 export const complaintDetail = complaintSummary.extend({
   description: z.string(),
   allowedStatusTargets: z.array(statusSchema),
+  photos: z.array(photoSchema),
   events: z.array(complaintEventSchema),
   followUpOf: linkedComplaint.nullable(),
   followUps: z.array(linkedComplaint),

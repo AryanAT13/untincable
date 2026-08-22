@@ -74,6 +74,7 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
         { name: 'System', description: 'Liveness and diagnostics' },
         { name: 'Auth', description: 'Registration, login and the current session' },
         { name: 'Complaints', description: 'Raising, tracking and triaging complaints' },
+        { name: 'Photos', description: 'Signed direct-to-Cloudinary complaint photos' },
         { name: 'Notices', description: 'The society notice board' },
         { name: 'Settings', description: 'Society configuration and SLA thresholds' },
       ],

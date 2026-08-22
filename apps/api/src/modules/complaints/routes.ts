@@ -5,6 +5,7 @@ import { requireAuth, requireRole } from '../../lib/auth.js';
 import { errorResponse } from '../../lib/schemas.js';
 import {
   addNoteBody,
+  attachPhotoBody,
   changePriorityBody,
   changeStatusBody,
   complaintDetail,
@@ -13,12 +14,16 @@ import {
   createComplaintBody,
   escalateBody,
   listComplaintsQuery,
+  photoSchema,
+  uploadSignatureResponse,
 } from './schemas.js';
 import {
   addNote,
+  attachPhoto,
   changePriority,
   changeStatus,
   createComplaint,
+  createUploadSignature,
   escalate,
   getComplaint,
   listComplaints,
@@ -149,6 +154,58 @@ export async function complaintRoutes(app: FastifyInstance) {
       await addNote(actorOf(req), req.params.id, req.body.note);
       return reply.code(204).send(null);
     },
+  );
+
+  routes.post(
+    '/:id/photos/signature',
+    {
+      onRequest: requireAuth,
+      schema: {
+        tags: ['Photos'],
+        summary: 'Request a signed upload for a complaint photo',
+        description:
+          'The browser uploads directly to Cloudinary with these parameters, then confirms the ' +
+          'returned public id against POST /complaints/:id/photos. The image never passes ' +
+          'through this API.',
+        security: [{ bearerAuth: [] }],
+        params: idParams,
+        response: {
+          200: uploadSignatureResponse,
+          404: errorResponse,
+          409: errorResponse,
+          503: errorResponse,
+        },
+      },
+      config: { rateLimit: { max: 30, timeWindow: '10 minutes' } },
+    },
+    async (req) => createUploadSignature(actorOf(req), req.params.id),
+  );
+
+  routes.post(
+    '/:id/photos',
+    {
+      onRequest: requireAuth,
+      schema: {
+        tags: ['Photos'],
+        summary: 'Attach an uploaded photo to a complaint',
+        description:
+          'The public id must sit under the folder issued for this complaint, and the format and ' +
+          'size are read back from Cloudinary rather than trusted from the client.',
+        security: [{ bearerAuth: [] }],
+        params: idParams,
+        body: attachPhotoBody,
+        response: {
+          201: photoSchema,
+          400: errorResponse,
+          403: errorResponse,
+          404: errorResponse,
+          409: errorResponse,
+          503: errorResponse,
+        },
+      },
+    },
+    async (req, reply) =>
+      reply.code(201).send(await attachPhoto(actorOf(req), req.params.id, req.body.publicId)),
   );
 
   routes.post(

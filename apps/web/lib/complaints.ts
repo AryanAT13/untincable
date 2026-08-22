@@ -1,4 +1,5 @@
 import { api } from './api';
+import type { Photo } from './photos';
 
 export type ComplaintStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
 export type Priority = 'LOW' | 'MEDIUM' | 'HIGH';
@@ -70,6 +71,7 @@ type LinkedComplaint = {
 export type ComplaintDetail = ComplaintSummary & {
   description: string;
   allowedStatusTargets: ComplaintStatus[];
+  photos: Photo[];
   events: ComplaintEvent[];
   followUpOf: LinkedComplaint | null;
   followUps: LinkedComplaint[];
