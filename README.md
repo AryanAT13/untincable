@@ -299,6 +299,8 @@ is browsable at `/docs`. The raw document is at `/docs/json`.
 | `GET` | `/api/v1/notifications/emails` | admin | The email delivery log with attempts and errors |
 | `POST` | `/api/v1/notifications/emails/drain` | admin | Process the email queue immediately |
 | `PATCH` | `/api/v1/notifications/preferences` | bearer | Choose which emails to receive |
+| `GET` | `/api/v1/dashboard` | admin | Counts, aging, resolution times and recurring problem areas |
+| `GET` | `/api/v1/dashboard/related/:id` | bearer | Complaints that look like the same recurring problem |
 
 Registration always creates a `RESIDENT`; administrators come from the seed script, so the
 endpoint cannot be used for privilege escalation.
@@ -351,7 +353,7 @@ The authoritative definition is [`apps/api/prisma/schema.prisma`](apps/api/prism
 | `ComplaintPhoto` | Cloudinary references with dimensions and byte size, one row per attached image |
 | `Notice` | Notice board entries, with `isImportant` for pinning and email fan-out |
 | `Settings` | Single row: society name, timezone, per-priority overdue thresholds, recurrence window |
-| `EmailLog` | Queued and sent email, with attempts, provider message id and last error |
+| `EmailLog` | One row per queued message, with attempts, provider message id and last error |
 
 Notable constraints and indexes:
 

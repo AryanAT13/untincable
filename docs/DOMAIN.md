@@ -121,12 +121,18 @@ because it answers "what have I reported lately", not "what should be worked on 
 
 ## Recurrence
 
-Two complaints are candidate recurrences of one another when they share a category and a
-tower, fall within a configurable window (90 days by default), and their descriptions
-exceed a trigram similarity threshold. Used in two places:
+Two deterministic signals, no model and no text matching (see ADR-007):
 
-- At submission time, to tell a resident their issue is already being tracked.
-- On the dashboard, to rank chronic problem areas.
+- **The follow-up chain.** A resolved complaint that was filed again is linked explicitly
+  through `followUpOfId`, in both directions.
+- **Same category, same tower, inside the window.** Configurable, 90 days by default.
+
+Surfaced in two places:
+
+- On a complaint, as "possibly the same problem" — a resident sees only their own, so this
+  is never a way to read a neighbour's complaints.
+- On the dashboard, as "recurring problem areas": towers reporting the same category more
+  than once in the window, with how many are still open.
 
 ## Notices
 

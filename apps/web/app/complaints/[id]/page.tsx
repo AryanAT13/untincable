@@ -16,6 +16,7 @@ import {
   changePriority,
   changeStatus,
   escalate,
+  formatDate,
   formatDateTime,
   formatDaysFromNow,
   getComplaint,
@@ -23,6 +24,7 @@ import {
   type ComplaintStatus,
   type Priority,
 } from '@/lib/complaints';
+import { getRelated } from '@/lib/dashboard';
 import { MAX_PHOTOS, uploadPhoto } from '@/lib/photos';
 
 export default function ComplaintDetailPage() {
@@ -204,6 +206,8 @@ function ComplaintDetail() {
             </Card>
           )}
 
+          <RelatedComplaints id={complaint.id} />
+
           {isAdmin && (
             <AdminActions
               complaint={complaint}
@@ -271,5 +275,40 @@ function AddPhotos({
         </Button>
       )}
     </div>
+  );
+}
+
+/** Surfaces the recurrence signal where an admin or resident is already looking. */
+function RelatedComplaints({ id }: { id: string }) {
+  const { data } = useQuery({ queryKey: ['related', id], queryFn: () => getRelated(id) });
+
+  if (!data || data.items.length === 0) return null;
+
+  return (
+    <Card>
+      <h2 className="mb-1 text-sm font-semibold text-slate-900">Possibly the same problem</h2>
+      <p className="mb-3 text-xs text-slate-600">
+        Linked follow-ups, and complaints of the same kind in this tower in the last{' '}
+        {data.windowDays} days.
+      </p>
+      <ul className="space-y-2">
+        {data.items.map((item) => (
+          <li key={item.id}>
+            <Link
+              href={`/complaints/${item.id}`}
+              className="block rounded-lg px-2 py-1.5 hover:bg-slate-50"
+            >
+              <span className="text-sm text-slate-800">
+                #{item.code} — {item.title}
+              </span>
+              <span className="mt-0.5 block text-xs text-slate-500">
+                {humanise(item.status)} · raised {formatDate(item.createdAt)}
+                {item.relation === 'FOLLOW_UP_CHAIN' && ' · linked follow-up'}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

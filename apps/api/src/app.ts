@@ -17,6 +17,7 @@ import { corsOrigins, env } from './env.js';
 import { AppError } from './lib/errors.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { complaintRoutes } from './modules/complaints/routes.js';
+import { dashboardRoutes } from './modules/dashboard/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { noticeRoutes } from './modules/notices/routes.js';
 import { notificationRoutes } from './modules/notifications/routes.js';
@@ -76,6 +77,7 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
         { name: 'Auth', description: 'Registration, login and the current session' },
         { name: 'Complaints', description: 'Raising, tracking and triaging complaints' },
         { name: 'Photos', description: 'Signed direct-to-Cloudinary complaint photos' },
+        { name: 'Dashboard', description: 'Reporting and recurring-problem detection' },
         { name: 'Notices', description: 'The society notice board' },
         { name: 'Notifications', description: 'Email delivery log and per-resident preferences' },
         { name: 'Settings', description: 'Society configuration and SLA thresholds' },
@@ -145,6 +147,7 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
   await app.register(healthRoutes);
   await app.register(authRoutes, { prefix: '/api/v1/auth' });
   await app.register(complaintRoutes, { prefix: '/api/v1/complaints' });
+  await app.register(dashboardRoutes, { prefix: '/api/v1/dashboard' });
   await app.register(noticeRoutes, { prefix: '/api/v1/notices' });
   await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });
   await app.register(settingsRoutes, { prefix: '/api/v1/settings' });

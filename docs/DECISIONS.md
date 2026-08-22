@@ -111,18 +111,33 @@ domain, and is likelier to be filtered. Mitigated by the admin-visible delivery 
 (ADR-006), which distinguishes "sent but filtered" from "failed to send". The provider sits
 behind one `sendEmail` function, so switching to Resend later is a single file.
 
-## ADR-007 — Recurrence detection without machine learning
+## ADR-007 — Recurrence detection without machine learning, or text matching
 
-**Decision.** Similar complaints are found with a deterministic query: same category, same
-tower, within a configurable window, ranked by PostgreSQL `pg_trgm` trigram similarity on
-the description.
+**Decision.** Two deterministic signals, no model and no extension:
 
-**Reasoning.** The objective asks which issues keep coming back. Trigram similarity in the
-database answers that with no external service, no API key, no latency budget and no
-failure mode. Embeddings would add an inference dependency to the complaint-creation path
-in exchange for marginal recall on a corpus of a few thousand short texts.
+1. The explicit follow-up chain — a resolved complaint that was filed again.
+2. Complaints sharing a category and a tower inside a configurable window (90 days).
 
-**Rejected.** pgvector with embeddings, and LLM-based categorisation.
+The dashboard aggregates the second into "recurring problem areas": a tower reporting the
+same category more than once in the window.
+
+**Reasoning.** The objective asks which issues keep coming back. For maintenance, that is
+a question about *place and kind* — the B-block lift keeps failing — not about wording.
+Category plus location answers it directly, in one indexed query.
+
+**Rejected: pgvector with embeddings.** It would put an inference call on the
+complaint-creation path in exchange for marginal recall over a few thousand short texts.
+
+**Rejected: `pg_trgm` trigram similarity**, which an earlier draft of this document
+specified. Implementing it made the cost visible for what it was: the candidate set is
+already narrow — same category, same tower, inside the window is typically under ten rows —
+so ranking those few by description similarity changes almost nothing, while adding a
+PostgreSQL extension, a migration, and a query that fails outright if the extension is
+absent. The simpler signal is also the more honest one: it does not imply a semantic
+judgement the system is not making.
+
+**Consequence.** Recurrence needs no extension, so the schema deploys anywhere PostgreSQL
+runs, and there is no degraded path to maintain.
 
 ## ADR-008 — Direct browser upload to Cloudinary
 

@@ -55,6 +55,12 @@ export function AppShell({ role, children }: { role?: Role; children: ReactNode 
             {user.role === 'ADMIN' && (
               <>
                 <Link
+                  href="/admin/dashboard"
+                  className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  Dashboard
+                </Link>
+                <Link
                   href="/admin/emails"
                   className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 >
