@@ -152,6 +152,7 @@ ambiguous.
 | Variable | Required | Description |
 | --- | --- | --- |
 | `DATABASE_URL` | yes | PostgreSQL connection string, `?sslmode=verify-full` for Neon |
+| `DIRECT_URL` | no | Unpooled connection, used only by migrations. Derived for Neon; set it for other providers |
 | `JWT_SECRET` | yes | Token signing key, 32 characters or more |
 | `CORS_ORIGINS` | yes | Comma-separated browser origins allowed to call the API |
 | `TEST_DATABASE_URL` | tests | Separate database; the suite truncates every table |
@@ -320,5 +321,23 @@ with working IPv6. Hosting platforms are unaffected.
 **The Render build fails with `Cannot find matching keyid`.** Corepack. Use the `npx`
 build command above, and check `NODE_VERSION` is at least 22.12.
 
+**A migration fails with `Timed out trying to acquire a postgres advisory lock`.** Prisma
+Migrate takes a session-level advisory lock. Run through a connection pooler, that lock can
+be acquired on a pooler-owned backend which the pooler then keeps alive after the migration
+ends — leaking the lock permanently and blocking every later migration. Migrations therefore
+use the unpooled endpoint (see `DIRECT_URL`). To clear a lock already leaked this way,
+connect to the *unpooled* endpoint and terminate the holder:
+
+```sql
+SELECT pg_terminate_backend(pid) FROM pg_locks
+ WHERE locktype = 'advisory' AND objid = 72707369;
+```
+
 **Login fails with a network error though `/health` is fine.** `CORS_ORIGINS` on Render does
 not include the frontend's origin.
+
+**The hosted URLs fail with `SSL certificate problem: self signed certificate in certificate
+chain`.** A firewall on the network is intercepting TLS. Check the issuer with
+`openssl s_client -connect <host>:443 -servername <host> | openssl x509 -noout -issuer`; if
+it names an appliance vendor rather than a public CA, the deployment is fine and the network
+is not. Try another connection.
