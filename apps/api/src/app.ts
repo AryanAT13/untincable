@@ -21,6 +21,7 @@ import { dashboardRoutes } from './modules/dashboard/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { noticeRoutes } from './modules/notices/routes.js';
 import { notificationRoutes } from './modules/notifications/routes.js';
+import { residentRoutes } from './modules/residents/routes.js';
 import { settingsRoutes } from './modules/settings/routes.js';
 
 export async function buildApp(options: { rateLimit?: boolean } = {}) {
@@ -80,6 +81,7 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
         { name: 'Dashboard', description: 'Reporting and recurring-problem detection' },
         { name: 'Notices', description: 'The society notice board' },
         { name: 'Notifications', description: 'Email delivery log and per-resident preferences' },
+        { name: 'Residents', description: 'Resident directory and flat verification' },
         { name: 'Settings', description: 'Society configuration and SLA thresholds' },
       ],
     },
@@ -150,6 +152,7 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
   await app.register(dashboardRoutes, { prefix: '/api/v1/dashboard' });
   await app.register(noticeRoutes, { prefix: '/api/v1/notices' });
   await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });
+  await app.register(residentRoutes, { prefix: '/api/v1/residents' });
   await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
 
   return app;

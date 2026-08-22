@@ -42,7 +42,7 @@ export function SplitBar({
   ].filter((segment) => segment.value > 0);
 
   return (
-    <div className="grid grid-cols-[9rem_1fr_3rem] items-center gap-3">
+    <div className="grid grid-cols-[6.5rem_1fr_2rem] items-center gap-2 sm:grid-cols-[9rem_1fr_3rem] sm:gap-3">
       <span className="truncate text-xs text-slate-600" title={label}>
         {label}
       </span>
@@ -84,7 +84,7 @@ export function AgeBar({
   index: number;
 }) {
   return (
-    <div className="grid grid-cols-[5rem_1fr_2.5rem] items-center gap-3">
+    <div className="grid grid-cols-[5rem_1fr_2rem] items-center gap-2 sm:gap-3">
       <span className="text-xs text-slate-600">{label}</span>
       <div className="flex h-2.5">
         <div

@@ -1,90 +1,126 @@
 # Society Maintenance Tracker
 
-A maintenance-complaint platform for an apartment society. Residents raise complaints with
+A maintenance-complaint system for an apartment society. Residents raise complaints with
 photos and follow their progress; administrators triage them through a recorded status
-lifecycle, set priorities, publish notices and monitor overdue work.
+lifecycle, publish notices, and see where work is running late.
 
 | | |
 | --- | --- |
-| Live application | _added in Phase 1 deployment_ |
-| API base URL | _added in Phase 1 deployment_ |
-| API reference (Swagger UI) | `<API base URL>/docs` |
+| Application | <https://untincable-web.vercel.app> |
+| API | <https://untincable.onrender.com> |
+| API reference | <https://untincable.onrender.com/docs> |
 
-## Documentation
+**Demo accounts** — password `Password123!` for all of them. The login page has one-click
+buttons for the first two.
 
-| Document | Contents |
+| Account | Role |
 | --- | --- |
-| [docs/DESIGN.md](docs/DESIGN.md) | System design write-up: history model, overdue detection, photo handling, notification flow |
-| [docs/DOMAIN.md](docs/DOMAIN.md) | Domain model, status transition table, event catalogue, entity relationships |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Architecture decision records, specification interpretations, and what is deliberately out of scope |
+| `admin@society.test` | Administrator |
+| `resident@society.test` | Resident, flat B-402, several complaints including a recurrence |
+| `meera@society.test` | Resident awaiting flat confirmation |
+
+> The API runs on Render's free tier, which sleeps after 15 minutes idle. The first request
+> after that takes roughly 50 seconds; everything after is immediate. Opening
+> `/health` first is the quickest way to wake it.
+
+## What to look at first
+
+The database is seeded with eight weeks of history, so every screen has real data.
+
+1. **Sign in as the administrator.** The queue is ordered by resolution deadline, so the
+   most overdue work is at the top, with flagged complaints above that. Each row states how
+   many days it is overdue.
+2. **Open complaint #3** (the B-block lift doors). The history is the full audit trail:
+   priority change, escalation, status changes, each with actor, timestamp and note. The
+   sidebar shows "possibly the same problem" — the recurrence signal.
+3. **Try to reopen a resolved complaint.** Complaint #1 is resolved, so its controls are
+   replaced by an explanation: resolved is terminal, and a recurrence is filed as a linked
+   follow-up. The API returns `409` with the follow-up route.
+4. **Dashboard.** Counts by status and category, the overdue total, how long open work has
+   been waiting, resolution times, and towers reporting the same category repeatedly.
+5. **Email log.** Every message the system queued, with attempts, the provider's message id
+   and any error. This is how email delivery can be verified without inbox access.
+6. **Sign in as the resident** to see the same complaints from the other side, and raise one
+   with a photo.
 
 ## Architecture
 
 ```
    Browser
-      │
       │  HTTPS, Authorization: Bearer <JWT>
       v
-┌──────────────┐         ┌──────────────────┐         ┌────────────────┐
-│  Next.js     │────────>│  Fastify API     │────────>│  PostgreSQL    │
-│  (Vercel)    │         │  (Render)        │         │  (Neon)        │
-└──────────────┘         └──────────────────┘         └────────────────┘
-                                │      │
-                                │      └──> Cloudinary   (photo storage)
-                                └─────────> Brevo        (transactional email)
+┌──────────────┐        ┌──────────────────┐        ┌────────────────┐
+│  Next.js     │───────>│  Fastify API     │───────>│  PostgreSQL    │
+│  (Vercel)    │        │  (Render)        │        │  (Neon)        │
+└──────────────┘        └──────────────────┘        └────────────────┘
+                            │       │
+                            │       └──> Cloudinary  (photo storage)
+                            └──────────> Brevo       (transactional email)
 ```
 
-The frontend consumes only the public REST API; it holds no database credentials and takes
-no server-side shortcuts. The API's business logic lives in `apps/api/src/modules/*` and
-depends on Fastify solely at the route boundary.
+The frontend holds no database credentials and consumes only the public REST API. Business
+logic lives in `apps/api/src/modules/*` and touches Fastify only at the route boundary.
 
-### Technology choices
-
-| Layer | Choice | Reason |
+| Layer | Choice | Why |
 | --- | --- | --- |
-| Frontend | Next.js 16, React 19, Tailwind CSS 4 | Mobile-first — residents report faults from a phone |
-| API | Fastify 5, TypeScript, Zod | Route schemas are Zod objects, so request validation and the OpenAPI document come from one definition and cannot drift |
-| Database | PostgreSQL 17 via Prisma 7 | `schema.prisma` doubles as the schema documentation; trigram similarity is available in-database for recurrence detection |
-| Auth | JWT bearer tokens, bcrypt | Frontend and API sit on different domains, so session cookies would be third-party cookies ([ADR-005](docs/DECISIONS.md)) |
-| Photos | Cloudinary, signed direct upload | Free-tier hosts have ephemeral disks ([ADR-008](docs/DECISIONS.md)) |
-| Email | Brevo, queued through the database | Delivery is guaranteed to be attempted and is visible to the admin ([ADR-006](docs/DECISIONS.md)) |
+| Frontend | Next.js 16, React 19, Tailwind 4 | Mobile-first; residents report faults from a phone |
+| API | Fastify 5, TypeScript, Zod | Route schemas are Zod objects, so validation and the OpenAPI document come from one definition and cannot drift |
+| Database | PostgreSQL 17, Prisma 7 | `schema.prisma` doubles as schema documentation |
+| Auth | JWT bearer, bcrypt | Frontend and API are on different domains, so session cookies would be third-party cookies — blocked by Safari ([ADR-005](docs/DECISIONS.md)) |
+| Photos | Cloudinary, signed direct upload | Free-tier hosts have ephemeral disks; image bytes never touch the API ([ADR-008](docs/DECISIONS.md)) |
+| Email | Brevo, queued in the database | Delivery is guaranteed to be attempted, and visible to the administrator ([ADR-006](docs/DECISIONS.md)) |
+
+## Design
+
+The full write-up is [docs/DESIGN.md](docs/DESIGN.md). In short:
+
+**Complaint history** is an append-only `ComplaintEvent` table covering status changes,
+priority changes, notes, photos, escalations and follow-up links — each with actor and
+timestamp. The `status` and `priority` columns on `Complaint` are read caches written in the
+same transaction; an invariant test asserts they always agree with the log. The lifecycle is
+a declarative transition table, so an unlisted transition is rejected rather than
+accidentally allowed. `RESOLVED` is terminal.
+
+**Overdue** stores the deadline and derives the breach. `dueAt` is computed from the
+threshold for the complaint's priority; overdue is `status <> 'RESOLVED' AND now() > dueAt`.
+Nothing stores an `isOverdue` flag, so nothing goes stale when a threshold is edited, and no
+scheduled job is needed. Changing priority recomputes the deadline from the date the
+complaint was raised, so a deadline cannot be pushed back by re-prioritising.
+
+**Photos** upload directly to Cloudinary against a signature that names a server-assigned
+public id, so a client cannot choose where its image lands. The signature covers an incoming
+transformation, which strips EXIF *before the asset is stored* — verified against a fixture
+carrying GPS coordinates.
+
+**Notifications** are queued by inserting a row in the same transaction as the change that
+caused them. A drain loop claims a batch with `FOR UPDATE SKIP LOCKED`, leases it, sends,
+and retries with exponential backoff before dead-lettering.
+
+Architecture decision records, and the interpretations taken where the brief was ambiguous,
+are in [docs/DECISIONS.md](docs/DECISIONS.md). The domain model, transition table and event
+catalogue are in [docs/DOMAIN.md](docs/DOMAIN.md).
 
 ## Repository layout
 
 ```
 apps/
   api/                  Fastify REST API
-    prisma/             Schema, migrations, seed script
-    src/
-      modules/          One folder per feature: routes, schemas, service
-      lib/              Errors, auth guards, shared Zod schemas
-      app.ts            Application factory, shared by the server and the tests
-      index.ts          Server entry point
+    prisma/             Schema, migrations, seed generator
+    src/modules/        One folder per feature: routes, schemas, service
+    src/lib/            Errors, auth guards, Cloudinary, shared schemas
     tests/              Integration tests driven through app.inject()
   web/                  Next.js frontend
-    app/                Routes
-    components/         UI primitives and the authenticated shell
-    lib/                API client and auth context
-docs/                   Design documentation
-.github/workflows/      CI
-render.yaml             Render blueprint for the API
+docs/                   Design write-up, domain model, decision records
 ```
 
 ## Running locally
 
-### Prerequisites
-
-- Node.js 20 or newer
-- pnpm 9 (`corepack enable && corepack prepare pnpm@9.15.9 --activate`)
-- A PostgreSQL database. A free Neon project is the quickest route and is what the
-  deployment uses; see [Provisioning the database](#1-provision-the-database).
-
-### Steps
+Requires Node 22.12 or newer, pnpm 9, and a PostgreSQL database.
 
 ```bash
 pnpm install
 
-cp apps/api/.env.example apps/api/.env      # then fill in DATABASE_URL and JWT_SECRET
+cp apps/api/.env.example apps/api/.env        # fill in DATABASE_URL and JWT_SECRET
 cp apps/web/.env.example apps/web/.env.local
 
 pnpm --filter api exec prisma migrate deploy
@@ -93,30 +129,21 @@ pnpm --filter api seed
 pnpm dev
 ```
 
-The API listens on `http://localhost:4000` (Swagger UI at `/docs`) and the frontend on
+The API listens on `http://localhost:4000` (reference at `/docs`), the frontend on
 `http://localhost:3000`.
 
-Seeded accounts, all sharing the password from `SEED_PASSWORD`:
-
-| Email | Role |
-| --- | --- |
-| `admin@society.test` | Administrator |
-| `resident@society.test` | Resident, flat B-402 |
-| `resident2@society.test` | Resident, flat A-104 |
-
-### Commands
+Cloudinary and Brevo credentials are optional. Without them the application runs normally:
+the photo endpoints answer `503 PHOTOS_UNCONFIGURED`, and email is queued and written to the
+server log rather than sent. The email log page names the active driver, so this is never
+ambiguous.
 
 | Command | Effect |
 | --- | --- |
-| `pnpm dev` | Runs the API and frontend together |
-| `pnpm typecheck` | Typechecks both applications |
-| `pnpm lint` | Lints both applications |
-| `pnpm test` | Runs the API integration tests against `TEST_DATABASE_URL` |
-| `pnpm --filter api exec prisma migrate dev` | Creates and applies a migration after a schema change |
-| `pnpm --filter api seed` | Inserts the settings row and the demo accounts |
-
-Tests truncate every table, so `TEST_DATABASE_URL` must point at a database that holds
-nothing you care about — never the same one as `DATABASE_URL`.
+| `pnpm dev` | API and frontend together |
+| `pnpm typecheck` / `pnpm lint` / `pnpm build` | Both applications |
+| `pnpm test` | API integration tests |
+| `pnpm --filter api seed` | Rebuild the demo society |
+| `pnpm --filter api prisma:deploy:test` | Apply migrations to the test database |
 
 ## Environment variables
 
@@ -124,202 +151,99 @@ nothing you care about — never the same one as `DATABASE_URL`.
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | yes | PostgreSQL connection string, including `?sslmode=verify-full` for Neon |
-| `TEST_DATABASE_URL` | tests only | Separate database for the test suite |
-| `JWT_SECRET` | yes | Token signing key, at least 32 characters |
+| `DATABASE_URL` | yes | PostgreSQL connection string, `?sslmode=verify-full` for Neon |
+| `JWT_SECRET` | yes | Token signing key, 32 characters or more |
+| `CORS_ORIGINS` | yes | Comma-separated browser origins allowed to call the API |
+| `TEST_DATABASE_URL` | tests | Separate database; the suite truncates every table |
 | `JWT_EXPIRES_IN` | no | Token lifetime, default `7d` |
-| `CORS_ORIGINS` | yes | Comma-separated browser origins permitted to call the API |
-| `PORT` | no | Listen port, default `4000` |
-| `NODE_ENV` | no | `development`, `test` or `production` |
-| `LOG_LEVEL` | no | Pino level, default `info` |
-| `DB_POOL_MAX` | no | Connection pool ceiling, default `5` — Neon's free tier is connection-limited |
-| `CLOUDINARY_CLOUD_NAME` | photos | Cloudinary cloud name |
-| `CLOUDINARY_API_KEY` | photos | Cloudinary API key |
-| `CLOUDINARY_API_SECRET` | photos | Cloudinary API secret — never leaves the server |
-| `BREVO_API_KEY` | email | Brevo API key; without it messages are logged rather than sent |
+| `PORT` / `NODE_ENV` / `LOG_LEVEL` | no | Defaults `4000`, `development`, `info` |
+| `DB_POOL_MAX` | no | Pool ceiling, default `5` — Neon's free tier is connection-limited |
+| `CLOUDINARY_CLOUD_NAME` / `_API_KEY` / `_API_SECRET` | photos | Photo upload; the secret never leaves the server |
+| `BREVO_API_KEY` | email | Without it, messages are logged rather than sent |
 | `MAIL_FROM_EMAIL` | email | Sender address, verified in Brevo |
 | `MAIL_FROM_NAME` | no | Sender display name |
 | `APP_URL` | no | Base URL for links inside emails |
-| `EMAIL_WORKER_INTERVAL_MS` | no | Queue drain interval, default `15000` |
-| `EMAIL_BATCH_SIZE` | no | Messages claimed per pass, default `20` |
-| `EMAIL_MAX_ATTEMPTS` | no | Attempts before a message is dead-lettered, default `5` |
-| `SEED_PASSWORD` | no | Password assigned to seeded accounts |
+| `EMAIL_WORKER_INTERVAL_MS` / `EMAIL_BATCH_SIZE` / `EMAIL_MAX_ATTEMPTS` | no | Queue behaviour; defaults `15000`, `20`, `5` |
+| `SEED_PASSWORD` | no | Password for seeded accounts |
 
 ### `apps/web/.env.local`
 
 | Variable | Required | Description |
 | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | yes | API base URL, no trailing slash |
+| `NEXT_PUBLIC_DEMO_MODE` | no | Set to `false` to hide the demo sign-in buttons |
 
 The API validates its configuration with Zod at startup and exits with a per-variable
-explanation if anything is missing, rather than failing later on the first request.
+explanation rather than failing later on the first request.
 
 ## Deployment
 
-Everything runs on free tiers: Neon, Render, Vercel, Cloudinary and Brevo.
+Everything runs on free tiers: Neon, Render, Vercel, Cloudinary, Brevo.
 
-### 1. Provision the database
+**1. Database.** Create a Neon project, copy the pooled connection string, and create a
+second database for tests (`CREATE DATABASE smt_test;`).
 
-1. Sign up at [neon.com](https://neon.com) and create a project — region `AWS ap-south-1`
-   (Mumbai) or whichever is nearest.
-2. On the project dashboard, open **Connect**, choose the **pooled** connection string,
-   and copy it. It looks like
-   `postgresql://user:pass@ep-xxx-pooler.ap-south-1.aws.neon.tech/neondb?sslmode=require`.
-3. In the **SQL Editor**, create the test database: `CREATE DATABASE smt_test;`
-   Then copy the same connection string and replace `/neondb` with `/smt_test` to form
-   `TEST_DATABASE_URL`.
+**2. API on Render.** New Web Service from this repository.
 
-### 2. Deploy the API to Render
+- Build: `npx --yes pnpm@9.15.9 install --frozen-lockfile && npx --yes pnpm@9.15.9 --filter api build && npx --yes pnpm@9.15.9 --filter api exec prisma migrate deploy`
+- Start: `node apps/api/dist/index.js`
+- Health check path: `/health`
+- Variables: `NODE_VERSION=22`, `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`,
+  `CORS_ORIGINS`, and the Cloudinary and Brevo keys.
 
-1. Push this repository to GitHub.
-2. At [render.com](https://render.com), choose **New → Web Service** and connect the repo.
-3. Configure:
-   - **Language**: Node
-   - **Region**: Singapore
-   - **Instance type**: Free
-   - **Health check path**: `/health`
-   - **Build command**:
-     ```
-     npx --yes pnpm@9.15.9 install --frozen-lockfile && npx --yes pnpm@9.15.9 --filter api build && npx --yes pnpm@9.15.9 --filter api exec prisma migrate deploy
-     ```
-   - **Start command**: `node apps/api/dist/index.js`
-4. Add environment variables:
+pnpm is invoked through `npx` deliberately. Render's Node image ships a Corepack whose
+signing keys reject current pnpm releases, and the `packageManager` field makes Corepack
+intercept pnpm even when it is installed globally. `npx --yes pnpm@9.15.9` resolves the
+binary from the registry instead. Nothing needs pnpm at runtime. `NODE_VERSION` must resolve
+to 22.12 or newer, which Prisma 7 requires.
 
-   | Key | Value |
-   | --- | --- |
-   | `NODE_VERSION` | `22` |
-   | `NODE_ENV` | `production` |
-   | `DATABASE_URL` | the Neon pooled connection string |
-   | `JWT_SECRET` | 48+ random characters (`openssl rand -base64 48`) |
-   | `CORS_ORIGINS` | the Vercel URL — set this after step 3 and redeploy |
-   | `DB_POOL_MAX` | `5` |
+**3. Frontend on Vercel.** Import the repository, set root directory to `apps/web`, and add
+`NEXT_PUBLIC_API_URL`. Then set `CORS_ORIGINS` on Render to the Vercel URL and redeploy —
+until that is done the browser blocks every request even though the API is healthy.
 
-5. Deploy, then confirm `https://<service>.onrender.com/health` returns
-   `{"status":"ok","database":"up","revision":"<commit>"}`.
+**4. Seed.** `DATABASE_URL="…" JWT_SECRET="…" pnpm --filter api seed`
 
-**Why the build command calls pnpm through `npx`.** Render's Node image ships a Corepack
-whose bundled signing keys reject current pnpm releases, so `corepack enable` fails with
-`Cannot find matching keyid`. The `packageManager` field in `package.json` also makes
-Corepack intercept `pnpm` even after `npm install -g pnpm`, so installing it globally does
-not help either. `npx --yes pnpm@9.15.9` resolves the binary straight from the registry and
-never consults Corepack. Nothing needs pnpm at runtime, because the start command runs
-plain `node` against the compiled output.
+Render's free instances sleep after 15 minutes. A scheduler requesting `/health` every 10
+minutes keeps the service warm, which costs roughly 730 of the 750 free instance-hours a
+month — the reason the API runs as one service with its email queue in-process rather than as
+a separate worker.
 
-**Node version matters.** Prisma 7 requires `^20.19 || ^22.12 || >=24`. Pinning a bare
-major (`22`) tracks the latest 22.x; pinning `22.11.0` fails at `prisma generate`.
+## API
 
-Render's free instances sleep after 15 minutes of inactivity and take roughly 50 seconds to
-wake, which reads as a broken application to anyone opening the link cold. Keep the service
-warm with a free scheduler such as [cron-job.org](https://cron-job.org) requesting `/health`
-every 10 minutes. Note that this consumes roughly 730 of the 750 free instance-hours a
-month, which is why the API runs as a single service with its email queue in-process rather
-than as a separate worker.
-
-### 3. Configure photo storage
-
-1. Sign up at [cloudinary.com](https://cloudinary.com) — the free tier is ample.
-2. On the dashboard, copy **Cloud name**, **API key** and **API secret**.
-3. Add them to `apps/api/.env` locally, and as `CLOUDINARY_CLOUD_NAME`,
-   `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET` on Render.
-
-Photo upload is optional. Without these variables the application runs normally and the
-photo endpoints answer `503 PHOTOS_UNCONFIGURED`, so everything else can be reviewed
-without an account.
-
-The secret is only ever used server-side to sign an upload and to read back what landed.
-The browser receives a signature, a timestamp and a pre-assigned public id — never the
-secret.
-
-### 4. Configure email
-
-1. Sign up at [brevo.com](https://www.brevo.com) — the free tier allows 300 messages a day.
-2. Under **Senders, Domains & Dedicated IPs**, add and confirm a sender address. Verifying a
-   whole domain is better for deliverability but needs DNS access; a confirmed single
-   address is enough to send.
-3. Under **SMTP & API → API keys**, create a key.
-4. Add `BREVO_API_KEY`, `MAIL_FROM_EMAIL` and `APP_URL` to `apps/api/.env` and to Render.
-
-Without a key the application still queues every message and records it; the driver writes
-it to the server log instead of sending. The admin **Email log** page shows which driver is
-active, so this is never ambiguous.
-
-Sending from a free mailbox rather than an owned domain means messages may be filtered by
-Gmail and Yahoo. This is why the delivery log exists: it records the provider's message id
-and any error, so a message that was accepted and then filtered is visibly different from
-one that failed to send.
-
-### 5. Deploy the frontend to Vercel
-
-1. At [vercel.com](https://vercel.com), import the same repository.
-2. Set **Root Directory** to `apps/web`.
-3. Add `NEXT_PUBLIC_API_URL` with the Render URL, no trailing slash — for example
-   `https://smt-api.onrender.com`.
-4. Deploy. Vercel gives the project a URL such as `https://smt-web.vercel.app`.
-5. Back on Render, set `CORS_ORIGINS` to that Vercel URL and redeploy the API. Until this
-   is done the browser blocks every request, and the login page fails with a network error
-   even though the API is healthy.
-
-The two services reference each other, so the order is: deploy the API, deploy the web app
-pointing at it, then tell the API which origin to trust.
-
-### 6. Seed the deployed database
-
-```bash
-DATABASE_URL="<neon pooled url>" JWT_SECRET="<any 32+ chars>" pnpm --filter api seed
-```
-
-## API reference
-
-The OpenAPI document is generated from the same Zod schemas that validate requests, and
-is browsable at `/docs`. The raw document is at `/docs/json`.
-
-### Endpoints
+Generated from the same Zod schemas that validate requests, and browsable at `/docs`;
+the raw document is at `/docs/json`.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/health` | — | Liveness and database connectivity |
-| `POST` | `/api/v1/auth/register` | — | Create a resident account, returns a token |
+| `GET` | `/health` | — | Liveness, database connectivity, serving commit |
+| `POST` | `/api/v1/auth/register` | — | Create a resident account |
 | `POST` | `/api/v1/auth/login` | — | Exchange credentials for a token |
 | `GET` | `/api/v1/auth/me` | bearer | The authenticated user |
-| `POST` | `/api/v1/complaints` | bearer | Raise a complaint; set `followUpOfId` to link a recurrence |
-| `GET` | `/api/v1/complaints` | bearer | List complaints — own for a resident, all for an admin, filterable by status, category and date |
-| `GET` | `/api/v1/complaints/:id` | bearer | One complaint with its full event history |
+| `POST` | `/api/v1/complaints` | bearer | Raise a complaint; `followUpOfId` links a recurrence |
+| `GET` | `/api/v1/complaints` | bearer | List; filter by status, category, overdue, date |
+| `GET` | `/api/v1/complaints/:id` | bearer | One complaint with its full history |
 | `PATCH` | `/api/v1/complaints/:id/status` | admin | Change status through a permitted transition |
 | `PATCH` | `/api/v1/complaints/:id/priority` | admin | Change priority and recompute the deadline |
 | `POST` | `/api/v1/complaints/:id/notes` | admin | Append a note without changing state |
-| `POST` | `/api/v1/complaints/:id/escalate` | admin | Flag the complaint for attention |
-| `POST` | `/api/v1/complaints/:id/photos/signature` | bearer | Signed parameters for a direct Cloudinary upload |
+| `POST` | `/api/v1/complaints/:id/escalate` | admin | Flag for attention |
+| `POST` | `/api/v1/complaints/:id/photos/signature` | bearer | Signed parameters for a direct upload |
 | `POST` | `/api/v1/complaints/:id/photos` | bearer | Attach an uploaded photo after verifying it |
-| `GET` | `/api/v1/notices` | bearer | Read the notice board; important notices pinned first |
-| `POST` | `/api/v1/notices` | admin | Publish a notice |
-| `PATCH` | `/api/v1/notices/:id` | admin | Edit a notice |
-| `DELETE` | `/api/v1/notices/:id` | admin | Remove a notice |
-| `GET` | `/api/v1/settings` | bearer | Society name, timezone and SLA thresholds |
-| `PATCH` | `/api/v1/settings` | admin | Update the society configuration |
-| `GET` | `/api/v1/notifications/emails` | admin | The email delivery log with attempts and errors |
-| `POST` | `/api/v1/notifications/emails/drain` | admin | Process the email queue immediately |
+| `GET` `POST` | `/api/v1/notices` | bearer / admin | Read the board; publish |
+| `PATCH` `DELETE` | `/api/v1/notices/:id` | admin | Edit; remove |
+| `GET` | `/api/v1/dashboard` | admin | Counts, aging, resolution times, recurring areas |
+| `GET` | `/api/v1/dashboard/related/:id` | bearer | Complaints that look like the same problem |
+| `GET` | `/api/v1/residents` | admin | Resident directory and verification state |
+| `PATCH` | `/api/v1/residents/:id/verification` | admin | Confirm or withdraw a flat |
+| `GET` | `/api/v1/notifications/emails` | admin | Delivery log |
+| `POST` | `/api/v1/notifications/emails/drain` | admin | Process the queue now |
 | `PATCH` | `/api/v1/notifications/preferences` | bearer | Choose which emails to receive |
-| `GET` | `/api/v1/dashboard` | admin | Counts, aging, resolution times and recurring problem areas |
-| `GET` | `/api/v1/dashboard/related/:id` | bearer | Complaints that look like the same recurring problem |
+| `GET` `PATCH` | `/api/v1/settings` | bearer / admin | Society configuration and SLA thresholds |
 
 Registration always creates a `RESIDENT`; administrators come from the seed script, so the
-endpoint cannot be used for privilege escalation.
+endpoint cannot be used for privilege escalation. A resident requesting another resident's
+complaint receives `404`, not `403`, so identifiers cannot be probed for existence.
 
-Complaint listing accepts `status`, `category`, `overdue`, `from`, `to`, `page` and
-`pageSize`. Filters combine as `AND` terms rather than merged keys, so asking for overdue
-resolved complaints truthfully returns nothing instead of a contradiction. The admin queue
-is ordered escalated-first then by deadline ascending, which puts the most overdue work on
-top and needs no scoring function — a higher priority already produces a shorter deadline.
-
-Status changes are checked against a declarative transition table
-([`lifecycle.ts`](apps/api/src/modules/complaints/lifecycle.ts)). A rejected transition
-returns `409` naming the permitted targets, and a resolved complaint returns `409` carrying
-the follow-up route — the only legitimate way to record a recurrence. A resident requesting
-another resident's complaint receives `404`, not `403`, so identifiers cannot be probed.
-
-### Error format
-
-Every failure returns the same envelope, so clients need one error path:
+Every failure uses one envelope:
 
 ```json
 {
@@ -331,74 +255,70 @@ Every failure returns the same envelope, so clients need one error path:
 }
 ```
 
-| Status | Code | Meaning |
-| --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | Request failed schema validation |
-| 401 | `UNAUTHORIZED` | Missing, expired or invalid token |
-| 403 | `FORBIDDEN` | Authenticated but not permitted |
-| 404 | `NOT_FOUND` | No such route or resource |
-| 409 | `CONFLICT` | Violates a domain rule, such as a disallowed status transition |
-| 429 | `RATE_LIMITED` | Too many requests |
-| 500 | `INTERNAL_ERROR` | Unexpected failure; details are logged, never returned |
+`400 VALIDATION_ERROR` · `401 UNAUTHORIZED` · `403 FORBIDDEN` · `404 NOT_FOUND` ·
+`409 CONFLICT` (a domain rule, such as a disallowed transition — `details.reason` says which)
+· `429 RATE_LIMITED` · `500 INTERNAL_ERROR` (logged, never returned).
 
 ## Database schema
 
-The authoritative definition is [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma).
+Authoritative definition: [`apps/api/prisma/schema.prisma`](apps/api/prisma/schema.prisma).
 
 | Model | Purpose |
 | --- | --- |
-| `User` | Residents and administrators, with flat details, verification state and notification preferences |
-| `Complaint` | A reported fault: category, status, priority, flat, `dueAt` deadline, optional link to the complaint it follows up on |
-| `ComplaintEvent` | Append-only history — every status change, priority change, note, photo and escalation, with actor and timestamp |
-| `ComplaintPhoto` | Cloudinary references with dimensions and byte size, one row per attached image |
-| `Notice` | Notice board entries, with `isImportant` for pinning and email fan-out |
-| `Settings` | Single row: society name, timezone, per-priority overdue thresholds, recurrence window |
-| `EmailLog` | One row per queued message, with attempts, provider message id and last error |
+| `User` | Residents and administrators, with flat, verification state and notification preferences |
+| `Complaint` | Category, status, priority, flat, `dueAt` deadline, optional link to the complaint it follows up on |
+| `ComplaintEvent` | Append-only history: every change with actor, timestamp and note |
+| `ComplaintPhoto` | Cloudinary references with dimensions and byte size |
+| `Notice` | Notice board entries; `isImportant` pins and triggers email |
+| `Settings` | Single row: society name, timezone, per-priority thresholds, recurrence window |
+| `EmailLog` | One row per queued message, with attempts, provider id and last error |
 
-Notable constraints and indexes:
-
-- `Complaint.code` — a human-readable sequential number for referring to a complaint.
-- `(status, dueAt)` — serves the derived overdue predicate and the admin queue.
-- `(tower, category, createdAt)` — serves recurrence lookups.
-- `ComplaintEvent.(complaintId, createdAt)` — serves the timeline.
-- `EmailLog.dedupeKey` unique — makes queue retries exactly-once.
+Indexes are chosen for the queries that exist: `(status, dueAt)` serves the overdue
+predicate and the queue ordering, `(tower, category, createdAt)` serves recurrence,
+`(complaintId, createdAt)` serves the timeline. `EmailLog.dedupeKey` is unique, which is what
+makes queue retries exactly-once. `Complaint.code` is a sequential number for people to quote.
 
 ## Testing
 
 ```bash
-pnpm --filter api prisma:deploy:test   # after any schema change
+pnpm --filter api prisma:deploy:test
 pnpm test
 ```
 
-Integration tests run against a real PostgreSQL database through `app.inject()`, so routing,
-validation, authorization and serialization are all exercised. CI additionally typechecks
-and lints both applications against a PostgreSQL 17 service container.
+186 integration tests run against a real PostgreSQL database through `app.inject()`, so
+routing, validation, authorisation and serialisation are all exercised. CI additionally
+typechecks and lints both applications against a PostgreSQL 17 service container.
 
-Applying migrations is a separate, deliberate command rather than a `pretest` hook, so a
-test run never depends on Prisma's schema engine being able to reach the database.
+Beyond endpoint coverage, the suite asserts **system invariants** that must hold for every
+complaint in the database, not just the one a test created: the stored status equals the
+`toValue` of the latest `STATUS_CHANGED` event, the status chain is contiguous, `resolvedAt`
+is set exactly when the status is `RESOLVED`, escalation agrees with the log, every event
+names an actor, and no existing event is ever rewritten. The status transition matrix is
+covered exhaustively — all nine ordered pairs — with expectations written out rather than
+derived from the transition table, so the tests pin behaviour instead of restating the
+implementation.
+
+## Deliberately out of scope
+
+Recorded so their absence reads as a decision. Reasons are in
+[docs/DECISIONS.md](docs/DECISIONS.md).
+
+Maintenance dues or payments · vendor and work-order management · a technician role ·
+WhatsApp or SMS · a native mobile application · conversational assistants or agents acting on
+complaints · embeddings and LLM classification for recurrence · multi-society administration ·
+notice targeting by tower · GraphQL, microservices, message brokers.
 
 ## Troubleshooting
 
-**`prisma migrate deploy` fails with `P1001: Can't reach database server` while the
-application itself connects normally.**
-
+**`prisma migrate deploy` fails with `P1001` while the application connects normally.**
 Neon publishes both A and AAAA records. On a network with a global IPv6 address but no
-working IPv6 route — mobile hotspots are the usual culprit — the operating system prefers
-IPv6 and the connection times out. The application survives this because Node implements
-Happy Eyeballs and falls back to IPv4; Prisma's schema engine does not, so migrations fail
-while queries succeed.
+working IPv6 route — mobile hotspots typically — the operating system prefers IPv6 and the
+connection times out. Node implements Happy Eyeballs and falls back to IPv4, so queries
+succeed; Prisma's schema engine does not, so migrations fail. Run migrations from a network
+with working IPv6. Hosting platforms are unaffected.
 
-Confirm with:
+**The Render build fails with `Cannot find matching keyid`.** Corepack. Use the `npx`
+build command above, and check `NODE_VERSION` is at least 22.12.
 
-```bash
-node -e "require('dns').resolve6('<your-neon-host>', (e,a) => console.log(e ?? a))"
-```
-
-Then run migrations from a network with working IPv6, or disable IPv6 on the interface.
-Hosting platforms are unaffected, so this never blocks a deployment — only local migrations.
-
-**The build fails on Render with `Cannot find matching keyid` or `ELIFECYCLE exit code 1`.**
-
-See the note under [Deploy the API to Render](#2-deploy-the-api-to-render): call pnpm
-through `npx --yes pnpm@9.15.9`, and make sure `NODE_VERSION` is `22` and not a patch below
-22.12, which Prisma 7 rejects.
+**Login fails with a network error though `/health` is fine.** `CORS_ORIGINS` on Render does
+not include the frontend's origin.
