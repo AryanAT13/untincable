@@ -15,6 +15,7 @@ import {
   signUpload,
 } from '../../lib/cloudinary.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
+import { enqueueEmails } from '../notifications/queue.js';
 import { allowedTargets, assertTransition } from './lifecycle.js';
 import type { CreateComplaintInput, ListComplaintsQuery } from './schemas.js';
 import { dueDateFor, getSettings, isOverdue, overdueByDays } from './sla.js';
@@ -276,7 +277,15 @@ export async function changeStatus(
 ) {
   const complaint = await prisma.complaint.findUnique({
     where: { id },
-    select: { id: true, status: true },
+    select: {
+      id: true,
+      code: true,
+      title: true,
+      status: true,
+      createdBy: {
+        select: { id: true, name: true, email: true, notifyStatusChange: true },
+      },
+    },
   });
   if (!complaint) throw notFound('Complaint not found');
 
@@ -296,7 +305,7 @@ export async function changeStatus(
       });
     }
 
-    await tx.complaintEvent.create({
+    const event = await tx.complaintEvent.create({
       data: {
         complaintId: id,
         type: 'STATUS_CHANGED',
@@ -307,6 +316,27 @@ export async function changeStatus(
         note: note?.trim() || null,
       },
     });
+
+    // Keyed on the event, so a retry of this request cannot produce a second email.
+    if (complaint.createdBy.notifyStatusChange) {
+      await enqueueEmails(tx, [
+        {
+          dedupeKey: `status:${event.id}`,
+          recipientId: complaint.createdBy.id,
+          to: complaint.createdBy.email,
+          template: 'STATUS_CHANGED',
+          payload: {
+            recipientName: complaint.createdBy.name,
+            complaintId: id,
+            complaintCode: complaint.code,
+            complaintTitle: complaint.title,
+            fromStatus: complaint.status,
+            toStatus: status,
+            note: note?.trim() || null,
+          },
+        },
+      ]);
+    }
 
     return toSummary(
       await tx.complaint.findUniqueOrThrow({ where: { id }, select: summarySelect }),

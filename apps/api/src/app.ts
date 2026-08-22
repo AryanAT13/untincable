@@ -19,6 +19,7 @@ import { authRoutes } from './modules/auth/routes.js';
 import { complaintRoutes } from './modules/complaints/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
 import { noticeRoutes } from './modules/notices/routes.js';
+import { notificationRoutes } from './modules/notifications/routes.js';
 import { settingsRoutes } from './modules/settings/routes.js';
 
 export async function buildApp(options: { rateLimit?: boolean } = {}) {
@@ -76,6 +77,7 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
         { name: 'Complaints', description: 'Raising, tracking and triaging complaints' },
         { name: 'Photos', description: 'Signed direct-to-Cloudinary complaint photos' },
         { name: 'Notices', description: 'The society notice board' },
+        { name: 'Notifications', description: 'Email delivery log and per-resident preferences' },
         { name: 'Settings', description: 'Society configuration and SLA thresholds' },
       ],
     },
@@ -144,6 +146,7 @@ export async function buildApp(options: { rateLimit?: boolean } = {}) {
   await app.register(authRoutes, { prefix: '/api/v1/auth' });
   await app.register(complaintRoutes, { prefix: '/api/v1/complaints' });
   await app.register(noticeRoutes, { prefix: '/api/v1/notices' });
+  await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });
   await app.register(settingsRoutes, { prefix: '/api/v1/settings' });
 
   return app;

@@ -53,13 +53,27 @@ export function AppShell({ role, children }: { role?: Role; children: ReactNode 
               Notices
             </Link>
             {user.role === 'ADMIN' && (
-              <Link
-                href="/admin/settings"
-                className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              >
-                Settings
-              </Link>
+              <>
+                <Link
+                  href="/admin/emails"
+                  className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  Email log
+                </Link>
+                <Link
+                  href="/admin/settings"
+                  className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  Settings
+                </Link>
+              </>
             )}
+            <Link
+              href="/account"
+              className="rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              Account
+            </Link>
             <Button
               variant="ghost"
               onClick={() => {

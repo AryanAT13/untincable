@@ -136,6 +136,13 @@ nothing you care about — never the same one as `DATABASE_URL`.
 | `CLOUDINARY_CLOUD_NAME` | photos | Cloudinary cloud name |
 | `CLOUDINARY_API_KEY` | photos | Cloudinary API key |
 | `CLOUDINARY_API_SECRET` | photos | Cloudinary API secret — never leaves the server |
+| `BREVO_API_KEY` | email | Brevo API key; without it messages are logged rather than sent |
+| `MAIL_FROM_EMAIL` | email | Sender address, verified in Brevo |
+| `MAIL_FROM_NAME` | no | Sender display name |
+| `APP_URL` | no | Base URL for links inside emails |
+| `EMAIL_WORKER_INTERVAL_MS` | no | Queue drain interval, default `15000` |
+| `EMAIL_BATCH_SIZE` | no | Messages claimed per pass, default `20` |
+| `EMAIL_MAX_ATTEMPTS` | no | Attempts before a message is dead-lettered, default `5` |
 | `SEED_PASSWORD` | no | Password assigned to seeded accounts |
 
 ### `apps/web/.env.local`
@@ -223,7 +230,25 @@ The secret is only ever used server-side to sign an upload and to read back what
 The browser receives a signature, a timestamp and a pre-assigned public id — never the
 secret.
 
-### 4. Deploy the frontend to Vercel
+### 4. Configure email
+
+1. Sign up at [brevo.com](https://www.brevo.com) — the free tier allows 300 messages a day.
+2. Under **Senders, Domains & Dedicated IPs**, add and confirm a sender address. Verifying a
+   whole domain is better for deliverability but needs DNS access; a confirmed single
+   address is enough to send.
+3. Under **SMTP & API → API keys**, create a key.
+4. Add `BREVO_API_KEY`, `MAIL_FROM_EMAIL` and `APP_URL` to `apps/api/.env` and to Render.
+
+Without a key the application still queues every message and records it; the driver writes
+it to the server log instead of sending. The admin **Email log** page shows which driver is
+active, so this is never ambiguous.
+
+Sending from a free mailbox rather than an owned domain means messages may be filtered by
+Gmail and Yahoo. This is why the delivery log exists: it records the provider's message id
+and any error, so a message that was accepted and then filtered is visibly different from
+one that failed to send.
+
+### 5. Deploy the frontend to Vercel
 
 1. At [vercel.com](https://vercel.com), import the same repository.
 2. Set **Root Directory** to `apps/web`.
@@ -237,7 +262,7 @@ secret.
 The two services reference each other, so the order is: deploy the API, deploy the web app
 pointing at it, then tell the API which origin to trust.
 
-### 5. Seed the deployed database
+### 6. Seed the deployed database
 
 ```bash
 DATABASE_URL="<neon pooled url>" JWT_SECRET="<any 32+ chars>" pnpm --filter api seed
@@ -271,6 +296,9 @@ is browsable at `/docs`. The raw document is at `/docs/json`.
 | `DELETE` | `/api/v1/notices/:id` | admin | Remove a notice |
 | `GET` | `/api/v1/settings` | bearer | Society name, timezone and SLA thresholds |
 | `PATCH` | `/api/v1/settings` | admin | Update the society configuration |
+| `GET` | `/api/v1/notifications/emails` | admin | The email delivery log with attempts and errors |
+| `POST` | `/api/v1/notifications/emails/drain` | admin | Process the email queue immediately |
+| `PATCH` | `/api/v1/notifications/preferences` | bearer | Choose which emails to receive |
 
 Registration always creates a `RESIDENT`; administrators come from the seed script, so the
 endpoint cannot be used for privilege escalation.

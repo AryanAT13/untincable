@@ -1,5 +1,6 @@
 import { prisma } from '../../db.js';
 import { notFound } from '../../lib/errors.js';
+import { enqueueEmails } from '../notifications/queue.js';
 import type { Role } from '../../generated/prisma/enums.js';
 import type { CreateNoticeInput, UpdateNoticeInput } from './schemas.js';
 
@@ -58,22 +59,60 @@ export async function listNotices(actor: Actor, includeExpired: boolean) {
 }
 
 export async function createNotice(actor: Actor, input: CreateNoticeInput) {
-  const notice = await prisma.notice.create({
-    data: { ...input, createdById: actor.id },
-    select: noticeSelect,
+  return prisma.$transaction(async (tx) => {
+    const notice = await tx.notice.create({
+      data: { ...input, createdById: actor.id },
+      select: noticeSelect,
+    });
+
+    if (input.isImportant) await fanOutNotice(tx, notice);
+
+    return toResponse(notice);
+  });
+}
+
+/** Only residents, and only those who have not opted out. */
+async function fanOutNotice(
+  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0],
+  notice: { id: string; title: string; body: string },
+) {
+  const recipients = await tx.user.findMany({
+    where: { role: 'RESIDENT', notifyImportantNotice: true },
+    select: { id: true, name: true, email: true },
   });
 
-  return toResponse(notice);
+  await enqueueEmails(
+    tx,
+    recipients.map((recipient) => ({
+      dedupeKey: `notice:${notice.id}:${recipient.id}`,
+      recipientId: recipient.id,
+      to: recipient.email,
+      template: 'IMPORTANT_NOTICE' as const,
+      payload: {
+        recipientName: recipient.name,
+        noticeTitle: notice.title,
+        noticeBody: notice.body,
+      },
+    })),
+  );
 }
 
 export async function updateNotice(id: string, input: UpdateNoticeInput) {
-  if (!(await prisma.notice.findUnique({ where: { id }, select: { id: true } }))) {
-    throw notFound('Notice not found');
-  }
+  const existing = await prisma.notice.findUnique({
+    where: { id },
+    select: { id: true, isImportant: true },
+  });
+  if (!existing) throw notFound('Notice not found');
 
-  return toResponse(
-    await prisma.notice.update({ where: { id }, data: input, select: noticeSelect }),
-  );
+  return prisma.$transaction(async (tx) => {
+    const notice = await tx.notice.update({ where: { id }, data: input, select: noticeSelect });
+
+    // Promoting an existing notice to important should reach residents too. The
+    // dedupe key is per notice and recipient, so re-promoting sends nothing new.
+    if (!existing.isImportant && notice.isImportant) await fanOutNotice(tx, notice);
+
+    return toResponse(notice);
+  });
 }
 
 export async function deleteNotice(id: string) {

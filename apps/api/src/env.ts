@@ -16,6 +16,16 @@ const schema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().min(1).optional(),
   CLOUDINARY_API_KEY: z.string().min(1).optional(),
   CLOUDINARY_API_SECRET: z.string().min(1).optional(),
+
+  // Email is optional too: without a key the queue still records every message and
+  // the driver writes it to the log instead of sending, so the flow is reviewable.
+  BREVO_API_KEY: z.string().min(1).optional(),
+  MAIL_FROM_EMAIL: z.string().email().optional(),
+  MAIL_FROM_NAME: z.string().min(1).default('Society Maintenance'),
+  APP_URL: z.string().url().default('http://localhost:3000'),
+  EMAIL_WORKER_INTERVAL_MS: z.coerce.number().int().min(1000).default(15_000),
+  EMAIL_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(20),
+  EMAIL_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
 });
 
 const parsed = schema.safeParse(process.env);
