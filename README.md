@@ -100,51 +100,6 @@ Architecture decision records, and the interpretations taken where the brief was
 are in [docs/DECISIONS.md](docs/DECISIONS.md). The domain model, transition table and event
 catalogue are in [docs/DOMAIN.md](docs/DOMAIN.md).
 
-## Repository layout
-
-```
-apps/
-  api/                  Fastify REST API
-    prisma/             Schema, migrations, seed generator
-    src/modules/        One folder per feature: routes, schemas, service
-    src/lib/            Errors, auth guards, Cloudinary, shared schemas
-    tests/              Integration tests driven through app.inject()
-  web/                  Next.js frontend
-docs/                   Design write-up, domain model, decision records
-```
-
-## Running locally
-
-Requires Node 22.12 or newer, pnpm 9, and a PostgreSQL database.
-
-```bash
-pnpm install
-
-cp apps/api/.env.example apps/api/.env        # fill in DATABASE_URL and JWT_SECRET
-cp apps/web/.env.example apps/web/.env.local
-
-pnpm --filter api exec prisma migrate deploy
-pnpm --filter api seed
-
-pnpm dev
-```
-
-The API listens on `http://localhost:4000` (reference at `/docs`), the frontend on
-`http://localhost:3000`.
-
-Cloudinary and Brevo credentials are optional. Without them the application runs normally:
-the photo endpoints answer `503 PHOTOS_UNCONFIGURED`, and email is queued and written to the
-server log rather than sent. The email log page names the active driver, so this is never
-ambiguous.
-
-| Command | Effect |
-| --- | --- |
-| `pnpm dev` | API and frontend together |
-| `pnpm typecheck` / `pnpm lint` / `pnpm build` | Both applications |
-| `pnpm test` | API integration tests |
-| `pnpm --filter api seed` | Rebuild the demo society |
-| `pnpm --filter api prisma:deploy:test` | Apply migrations to the test database |
-
 ## Environment variables
 
 ### `apps/api/.env`
@@ -176,38 +131,6 @@ ambiguous.
 
 The API validates its configuration with Zod at startup and exits with a per-variable
 explanation rather than failing later on the first request.
-
-## Deployment
-
-Everything runs on free tiers: Neon, Render, Vercel, Cloudinary, Brevo.
-
-**1. Database.** Create a Neon project, copy the pooled connection string, and create a
-second database for tests (`CREATE DATABASE smt_test;`).
-
-**2. API on Render.** New Web Service from this repository.
-
-- Build: `npx --yes pnpm@9.15.9 install --frozen-lockfile && npx --yes pnpm@9.15.9 --filter api build && npx --yes pnpm@9.15.9 --filter api exec prisma migrate deploy`
-- Start: `node apps/api/dist/index.js`
-- Health check path: `/health`
-- Variables: `NODE_VERSION=22`, `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`,
-  `CORS_ORIGINS`, and the Cloudinary and Brevo keys.
-
-pnpm is invoked through `npx` deliberately. Render's Node image ships a Corepack whose
-signing keys reject current pnpm releases, and the `packageManager` field makes Corepack
-intercept pnpm even when it is installed globally. `npx --yes pnpm@9.15.9` resolves the
-binary from the registry instead. Nothing needs pnpm at runtime. `NODE_VERSION` must resolve
-to 22.12 or newer, which Prisma 7 requires.
-
-**3. Frontend on Vercel.** Import the repository, set root directory to `apps/web`, and add
-`NEXT_PUBLIC_API_URL`. Then set `CORS_ORIGINS` on Render to the Vercel URL and redeploy —
-until that is done the browser blocks every request even though the API is healthy.
-
-**4. Seed.** `DATABASE_URL="…" JWT_SECRET="…" pnpm --filter api seed`
-
-Render's free instances sleep after 15 minutes. A scheduler requesting `/health` every 10
-minutes keeps the service warm, which costs roughly 730 of the 750 free instance-hours a
-month — the reason the API runs as one service with its email queue in-process rather than as
-a separate worker.
 
 ## API
 
@@ -308,36 +231,3 @@ Maintenance dues or payments · vendor and work-order management · a technician
 WhatsApp or SMS · a native mobile application · conversational assistants or agents acting on
 complaints · embeddings and LLM classification for recurrence · multi-society administration ·
 notice targeting by tower · GraphQL, microservices, message brokers.
-
-## Troubleshooting
-
-**`prisma migrate deploy` fails with `P1001` while the application connects normally.**
-Neon publishes both A and AAAA records. On a network with a global IPv6 address but no
-working IPv6 route — mobile hotspots typically — the operating system prefers IPv6 and the
-connection times out. Node implements Happy Eyeballs and falls back to IPv4, so queries
-succeed; Prisma's schema engine does not, so migrations fail. Run migrations from a network
-with working IPv6. Hosting platforms are unaffected.
-
-**The Render build fails with `Cannot find matching keyid`.** Corepack. Use the `npx`
-build command above, and check `NODE_VERSION` is at least 22.12.
-
-**A migration fails with `Timed out trying to acquire a postgres advisory lock`.** Prisma
-Migrate takes a session-level advisory lock. Run through a connection pooler, that lock can
-be acquired on a pooler-owned backend which the pooler then keeps alive after the migration
-ends — leaking the lock permanently and blocking every later migration. Migrations therefore
-use the unpooled endpoint (see `DIRECT_URL`). To clear a lock already leaked this way,
-connect to the *unpooled* endpoint and terminate the holder:
-
-```sql
-SELECT pg_terminate_backend(pid) FROM pg_locks
- WHERE locktype = 'advisory' AND objid = 72707369;
-```
-
-**Login fails with a network error though `/health` is fine.** `CORS_ORIGINS` on Render does
-not include the frontend's origin.
-
-**The hosted URLs fail with `SSL certificate problem: self signed certificate in certificate
-chain`.** A firewall on the network is intercepting TLS. Check the issuer with
-`openssl s_client -connect <host>:443 -servername <host> | openssl x509 -noout -issuer`; if
-it names an appliance vendor rather than a public CA, the deployment is fine and the network
-is not. Try another connection.
